@@ -48,6 +48,7 @@ const handle = app.getRequestHandler();
 app
   .prepare()
   .then(() => {
+    // HOST (opsional): di VPS isi 127.0.0.1 supaya hanya Nginx yang bisa menjangkau aplikasi.
     createServer((req, res) => {
       // Cek cepat dari browser: https://<domain>/healthz
       if (req.url === '/healthz') {
@@ -59,7 +60,7 @@ app
         return;
       }
       handle(req, res);
-    }).listen(port, () => {
+    }).listen(port, typeof port === 'number' ? process.env.HOST || undefined : undefined, () => {
       console.log(`[HK-RIS] HK-RIS siap di ${typeof port === 'number' ? `port ${port}` : port} (build ${buildId})`);
     });
   })

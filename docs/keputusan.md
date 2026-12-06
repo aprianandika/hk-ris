@@ -17,6 +17,15 @@
 - `SEED_DEMO` diabaikan saat `NODE_ENV=production`, kecuali ada `DEMO_DI_PRODUKSI=ya`.
 - Header keamanan (Permissions-Policy kamera/lokasi hanya untuk situs sendiri, X-Frame-Options DENY, HSTS) dipasang di `next.config.ts`.
 
+## 2026-12-06: target deploy VPS (permintaan user)
+- Server: **VPS Hostinger milik akun lain** (kolaborasi), Ubuntu 24.04 LTS. Skrip ada di `deploy/vps/`.
+  - Node 22 dipasang terisolasi, aplikasi hanya mendengarkan di 127.0.0.1 (`HOST` di `server.cjs`), dan Nginx + Certbot menyediakan HTTPS.
+  - Deploy memakai pola rilis + symlink dengan rollback otomatis bila health check gagal.
+  - Backup mysqldump harian disimpan 14 hari.
+  - Konfigurasi milik pemilik VPS (Nginx situs lain, firewall, Node sistem) tidak disentuh.
+- Konsekuensi privasi: root VPS bisa membaca data HK-RIS. Disarankan ada kesepakatan tertulis dengan pemilik VPS.
+- Skrip baru dicek sintaksnya (`bash -n`). Mesin pengembang tidak punya WSL/Docker, jadi skrip belum pernah dijalankan di Ubuntu sungguhan; uji pertama terjadi saat setup di VPS.
+
 ## Penyimpangan dari rencana
 - **Foto disimpan di database (MEDIUMBLOB), bukan di folder `storage/`.** Hosting Node seperti Hostinger mengganti folder aplikasi saat deploy ulang, jadi foto di disk bisa hilang. Dengan masa simpan 30 hari, ukurannya tetap kecil: 15 karyawan × 2 foto × 30 hari × ~40 KB ≈ 36 MB.
 - Owner tidak memakai fungsi mask NIK/HP karena dashboard owner memang tidak menampilkan NIK atau nomor HP.

@@ -1,0 +1,26 @@
+[Unit]
+Description=HK-RIS (absensi karyawan Hutan Kertas)
+After=network-online.target mariadb.service mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hkris
+Group=hkris
+WorkingDirectory=/opt/hk-ris/current
+EnvironmentFile=/etc/hk-ris/hk-ris.env
+ExecStart=/opt/hk-ris/node/bin/node server.cjs
+Restart=on-failure
+RestartSec=5
+# Pengamanan: aplikasi hanya boleh menulis di /opt/hk-ris.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/hk-ris
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

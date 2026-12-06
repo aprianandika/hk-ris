@@ -1,5 +1,7 @@
 # Deploy HK-RIS ke Hostinger + domain Hutan Kertas (data asli)
 
+> Panduan ini untuk fitur **Node.js app di paket hosting** Hostinger. Untuk **VPS** (termasuk VPS akun lain yang dibagi aksesnya), pakai [deploy-vps.md](deploy-vps.md). Langkah 5–7 di bawah (pengaturan, impor data asli, uji di lokasi) berlaku untuk keduanya.
+
 Target: `https://absen.<domain-hutan-kertas>` (contoh: `absen.hutankertas.id`; ganti dengan domain sebenarnya). Kamera dan GPS di HP **hanya berjalan di HTTPS**, jadi SSL wajib aktif sebelum karyawan mulai absen.
 
 Waktu yang dibutuhkan ±1 jam, belum termasuk propagasi DNS.

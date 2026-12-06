@@ -71,7 +71,11 @@ Screenshot hasil E2E tersimpan di `.tmp/flows/`. Ikon PWA dibuat ulang dengan `n
 
 ## Deploy & data asli
 
-Ikuti [docs/deploy-hostinger.md](docs/deploy-hostinger.md). Isinya: database, aplikasi Node.js, domain Hutan Kertas + SSL, login admin pertama, dan uji di lokasi.
+Ada dua jalur deploy:
+- **VPS Ubuntu 24.04** (termasuk VPS milik akun Hostinger lain yang dibagi aksesnya): [docs/deploy-vps.md](docs/deploy-vps.md). Skripnya di `deploy/vps/`: `setup.sh` sekali jalan, `deploy.sh` untuk update/rollback, `harian.sh` untuk backup + pembersihan foto, ditambah unit systemd dan situs Nginx.
+- **Hosting Node.js Hostinger** (hPanel): [docs/deploy-hostinger.md](docs/deploy-hostinger.md).
+
+Keduanya memakai domain Hutan Kertas + SSL, login admin pertama, lalu impor data asli.
 
 Data asli (shift, karyawan, akun HR/Owner, kontak data) diisi lewat **template Excel**. Unduh dari menu Karyawan → Impor, atau dari `public/template/Template-Data-HK-RIS.xlsx`, yang dibuat ulang dengan `python scripts/make-template.py`.
 
