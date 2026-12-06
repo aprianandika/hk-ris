@@ -71,7 +71,9 @@ Screenshot hasil E2E tersimpan di `.tmp/flows/`. Ikon PWA dibuat ulang dengan `n
 
 ## Deploy & data asli
 
-Ada dua jalur deploy:
+**Produksi `absen.hutankertas.id`: [docs/deploy-docker.md](docs/deploy-docker.md)**. Server Docker bersama dengan proxy `yuka-proxy`; skripnya di `deploy/docker/`.
+
+Jalur lain (tidak dipakai untuk server itu):
 - **VPS Ubuntu 24.04** (termasuk VPS milik akun Hostinger lain yang dibagi aksesnya): [docs/deploy-vps.md](docs/deploy-vps.md). Skripnya di `deploy/vps/`: `setup.sh` sekali jalan, `deploy.sh` untuk update/rollback, `harian.sh` untuk backup + pembersihan foto, ditambah unit systemd dan situs Nginx.
 - **Hosting Node.js Hostinger** (hPanel): [docs/deploy-hostinger.md](docs/deploy-hostinger.md).
 

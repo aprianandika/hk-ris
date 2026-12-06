@@ -1,0 +1,69 @@
+# HK-RIS di server Docker bersama (pola sama dengan umrafy/singgah):
+#   - hk-ris-app  : aplikasi, TANPA port publik; dijangkau proxy lewat network proxy bersama
+#   - hk-ris-db   : MariaDB khusus HK-RIS, hanya di network internal (tidak terjangkau proxy/app lain)
+# Dijalankan oleh deploy/docker/pasang.sh dan perbarui.sh:
+#   docker compose -p hk-ris -f deploy/docker/compose.yml --env-file /opt/hk-ris/deploy/hk-ris.env up -d --build
+
+name: hk-ris
+
+services:
+  db:
+    image: mariadb:11.4
+    container_name: hk-ris-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: hk_ris
+      MARIADB_USER: hkris
+      MARIADB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD wajib}
+      MARIADB_AUTO_UPGRADE: "1"
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - hk-ris-db:/var/lib/mysql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: hk-ris:latest
+    container_name: hk-ris-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3440"
+      DB_HOST: hk-ris-db
+      DB_PORT: "3306"
+      DB_NAME: hk_ris
+      DB_USER: hkris
+      DB_PASSWORD: ${DB_PASSWORD}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:-adminhr}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      CRON_TOKEN: ${CRON_TOKEN:-}
+      NEXT_TELEMETRY_DISABLED: "1"
+    networks:
+      - internal
+      - proxy
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  internal:
+    name: hk-ris_internal
+  proxy:
+    name: ${PROXY_NETWORK:-yuka-post-backend_default}
+    external: true
+
+volumes:
+  hk-ris-db:
+    name: hk-ris_db
