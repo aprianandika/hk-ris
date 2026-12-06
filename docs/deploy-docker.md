@@ -25,6 +25,7 @@ Yang ditambahkan HK-RIS. Tidak ada konfigurasi milik aplikasi lain yang diubah.
 
 1. Deploy key:
    ```bash
+   mkdir -p /root/.ssh && chmod 700 /root/.ssh
    ssh-keygen -t ed25519 -N "" -C "hk-ris-vps" -f /root/.ssh/hk-ris_deploy && cat /root/.ssh/hk-ris_deploy.pub
    ```
    Tempel public key di GitHub → `aprianandika/hk-ris` → Settings → Deploy keys → Add (read-only).
