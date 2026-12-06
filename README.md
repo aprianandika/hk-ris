@@ -5,7 +5,8 @@ Absensi karyawan Hutan Kertas (Kutamekar, Ciampel, Karawang) dari HP, dengan tig
 | Peran | Masuk dengan | Bisa apa |
 |---|---|---|
 | **Karyawan** | NIK + PIN 6 angka | Absen masuk/pulang **hanya di dalam radius** Hutan Kertas + selfie; lihat riwayat sendiri |
-| **HR** | username + password | Kelola karyawan (buat/reset PIN), shift, jadwal, izin/sakit/cuti; lihat data absensi + foto + jarak; koreksi; laporan bulanan (CSV/cetak); pengaturan lokasi & privasi; log audit |
+| **Admin HR** (superadmin) | username + password (akun dari `ADMIN_LOGIN`) | Semua yang bisa HR **+ satu-satunya yang bisa membuat & mengelola akun HR dan Owner** (menu Akun HR & Owner, sheet Akun di impor) |
+| **HR** | username + password | Kelola karyawan (buat/reset PIN), shift, jadwal, izin/sakit/cuti; lihat data absensi + foto + jarak; koreksi; laporan bulanan (CSV/cetak); pengaturan lokasi & privasi; log audit. Tidak bisa membuat akun HR/Owner (menu itu 404). |
 | **Owner** | username + password | Dashboard baca-saja: siapa hadir/telat/belum hari ini, rekap bulanan per karyawan. **Tanpa foto dan koordinat.** |
 
 Stack: Next.js 16.4.6 (satu aplikasi) + MySQL/MariaDB (`mysql2`), TypeScript. Pola sama dengan JTW Karir Kantor; geofence & CSV disalin dari FisioKu. Tanpa dependensi tambahan: kamera, GPS, dan kompres foto memakai API browser.
@@ -46,7 +47,7 @@ node scripts/launch.mjs <file-env.json> node_modules/next/dist/bin/next dev . --
 
 - Saat server start, migrasi dan seed berjalan otomatis (`src/lib/db/setup.ts`):
   - shift bawaan Pagi 09–17 dan Sore 14–22, toleransi 10 menit;
-  - akun HR pertama dari `ADMIN_LOGIN`;
+  - akun **Admin HR (superadmin)** dari `ADMIN_LOGIN` — akun yang sudah ada dengan username itu otomatis dijadikan admin;
   - kalau `SEED_DEMO=on`: 12 karyawan fiktif + absensi sejak bulan lalu.
 - Status database bisa dicek di `/healthz` saat memakai `server.cjs`.
 

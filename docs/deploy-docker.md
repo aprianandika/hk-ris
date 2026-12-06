@@ -41,6 +41,8 @@ Yang ditambahkan HK-RIS. Tidak ada konfigurasi milik aplikasi lain yang diubah.
    sed -i '/^ADMIN_PASSWORD=/d' /opt/hk-ris/deploy/hk-ris.env && bash /opt/hk-ris/src/deploy/docker/perbarui.sh
    ```
 
+5. Sebagai Admin HR, buat akun HR dan Owner lewat menu **Akun HR & Owner**. Bisa juga lewat sheet *Akun HR & Owner* di template impor, yang hanya diproses kalau Admin HR yang mengunggah. HR biasa tidak bisa membuat akun.
+
 ## Sehari-hari
 
 | Perlu | Perintah |

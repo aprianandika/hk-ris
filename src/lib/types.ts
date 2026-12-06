@@ -1,9 +1,11 @@
-export const ROLES = ['karyawan', 'hr', 'owner'] as const;
+/** admin = Admin HR (superadmin): semua hak HR + kelola akun HR & Owner. */
+export const ROLES = ['karyawan', 'hr', 'admin', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, string> = {
   karyawan: 'Karyawan',
   hr: 'HR',
+  admin: 'Admin HR',
   owner: 'Owner',
 };
 

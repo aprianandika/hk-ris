@@ -78,7 +78,7 @@ def build():
         ("1. Sel berwarna kuning muda = diisi. Baris abu-abu bertanda CONTOH hanya contoh format dan tidak ikut diimpor — boleh dibiarkan.", ""),
         ("2. Sheet 'Shift': sesuaikan jam kerja asli (Pagi & Sore sudah terisi nilai bawaan aplikasi). Tambah baris untuk shift lain, mis. Event malam.", ""),
         ("3. Sheet 'Karyawan': satu baris per karyawan. Kolom Shift bawaan & Libur mingguan pakai pilihan (dropdown).", ""),
-        ("4. Sheet 'Akun HR & Owner': orang yang memakai panel HR atau dashboard Owner (login username + password).", ""),
+        ("4. Sheet 'Akun HR & Owner': orang yang memakai panel HR atau dashboard Owner (login username + password). Sheet ini HANYA diproses bila yang mengunggah adalah Admin HR; HR biasa harus mengosongkannya.", ""),
         ("5. Sheet 'Pengaturan': nama & kontak penanggung jawab data pribadi (ditampilkan ke karyawan di pemberitahuan privasi).", ""),
         ("", ""),
         ("Aturan isian", "h"),

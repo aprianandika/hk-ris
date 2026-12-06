@@ -36,7 +36,8 @@ function navFor(user: User): NavGroup[] {
       label: 'Pengaturan',
       items: [
         { href: '/hr/pengaturan', label: 'Lokasi & privasi', icon: 'sliders' },
-        { href: '/hr/pengguna', label: 'Akun HR & Owner', icon: 'key' },
+        // Hanya Admin HR (superadmin) yang bisa membuat & mengelola akun HR/Owner.
+        ...(can(user, 'pengguna.kelola') ? [{ href: '/hr/pengguna', label: 'Akun HR & Owner', icon: 'key' as const }] : []),
         { href: '/hr/audit', label: 'Log audit', icon: 'shield' },
       ],
     },

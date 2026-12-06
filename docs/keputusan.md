@@ -26,6 +26,13 @@
 - Konsekuensi privasi: root VPS bisa membaca data HK-RIS. Disarankan ada kesepakatan tertulis dengan pemilik VPS.
 - Skrip baru dicek sintaksnya (`bash -n`). Mesin pengembang tidak punya WSL/Docker, jadi skrip belum pernah dijalankan di Ubuntu sungguhan; uji pertama terjadi saat setup di VPS.
 
+## 2026-12-06: Admin HR = superadmin (permintaan user)
+- Peran baru `admin` (label "Admin HR"): semua hak HR, ditambah satu-satunya yang boleh membuat dan mengelola akun HR & Owner.
+  - Ini berlaku untuk menu Akun HR & Owner dan untuk sheet Akun di impor.
+  - HR biasa tidak melihat menu itu, dan URL-nya menjawab 404.
+- Akun `ADMIN_LOGIN` dibuat sebagai admin. Kalau akun dengan username itu sudah ada sebagai `hr`, peran itu dinaikkan saat start.
+- Admin tidak bisa membuat admin lain. Akun admin juga tidak bisa di-reset atau dinonaktifkan lewat menu, termasuk oleh admin itu sendiri.
+
 ## Penyimpangan dari rencana
 - **Foto disimpan di database (MEDIUMBLOB), bukan di folder `storage/`.** Hosting Node seperti Hostinger mengganti folder aplikasi saat deploy ulang, jadi foto di disk bisa hilang. Dengan masa simpan 30 hari, ukurannya tetap kecil: 15 karyawan × 2 foto × 30 hari × ~40 KB ≈ 36 MB.
 - Owner tidak memakai fungsi mask NIK/HP karena dashboard owner memang tidak menampilkan NIK atau nomor HP.

@@ -314,6 +314,7 @@ export async function resetPassword(_prev: FormState, form: FormData): Promise<F
   const repo = await import('@/lib/db/repo');
   const target = await auth.userById(int(form, 'id'));
   if (!target || target.role === 'karyawan') return fail('Pengguna tidak ditemukan');
+  if (target.role === 'admin') return fail('Akun Admin HR diganti lewat menu Ganti password oleh pemiliknya sendiri');
   const pw = auth.temporaryPassword();
   await auth.setPassword(target.id, pw, true);
   await repo.audit(user.id, 'pengguna.reset_password', target.username);
@@ -328,7 +329,7 @@ export async function setAktifPengguna(_prev: FormState, form: FormData): Promis
   const repo = await import('@/lib/db/repo');
   const target = await auth.userById(int(form, 'id'));
   if (!target || target.role === 'karyawan') return fail('Pengguna tidak ditemukan');
-  if (target.id === user.id) return fail('Tidak bisa menonaktifkan akun sendiri');
+  if (target.id === user.id || target.role === 'admin') return fail('Akun Admin HR tidak bisa dinonaktifkan dari sini');
   const aktif = str(form, 'aktif') === '1';
   await auth.setActive(target.id, aktif);
   await repo.audit(user.id, aktif ? 'pengguna.aktifkan' : 'pengguna.nonaktifkan', target.username);

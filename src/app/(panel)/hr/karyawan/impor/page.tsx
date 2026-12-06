@@ -1,12 +1,13 @@
 import Link from 'next/link';
-import { requirePermission } from '@/lib/session';
+import { can, requirePermission } from '@/lib/session';
 import { ImporForm } from '@/components/impor-form';
 import { PageHead } from '@/components/ui';
 
 export const metadata = { title: 'Impor data' };
 
 export default async function ImporPage() {
-  await requirePermission('hr.ubah');
+  const user = await requirePermission('hr.ubah');
+  const admin = can(user, 'pengguna.kelola');
   return (
     <>
       <PageHead
@@ -26,6 +27,11 @@ export default async function ImporPage() {
             Sheet <strong>Petunjuk</strong> menjelaskan cara mengisi. Sel kuning muda diisi; baris abu-abu bertanda CONTOH diabaikan. File berisi data pribadi karyawan —
             simpan di folder terbatas dan hapus salinan setelah impor.
           </p>
+          {admin ? null : (
+            <p className="small" style={{ color: 'var(--warn)' }}>
+              Sheet <strong>Akun HR &amp; Owner</strong> hanya bisa diproses Admin HR. Kosongkan sheet itu bila Anda yang mengunggah.
+            </p>
+          )}
           <a className="btn sun" href="/template/Template-Data-HK-RIS.xlsx" download>
             Unduh Template-Data-HK-RIS.xlsx
           </a>

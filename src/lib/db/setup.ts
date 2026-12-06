@@ -81,12 +81,20 @@ async function setup(): Promise<void> {
 
 async function bootstrapUsers(): Promise<void> {
   const login = process.env.ADMIN_LOGIN?.trim();
+  // Akun ADMIN_LOGIN selalu superadmin (juga untuk database lama yang membuatnya sebagai 'hr').
+  if (login) {
+    const ada = await userByUsername(login);
+    if (ada && ada.role !== 'admin') {
+      await pool().query("UPDATE users SET role = 'admin' WHERE id = ?", [ada.id]);
+      console.log(`[HK-RIS] Akun "${login}" dijadikan Admin HR (superadmin).`);
+    }
+  }
   const password = process.env.ADMIN_PASSWORD ?? '';
   if (login && password) {
     const problem = passwordProblem(password);
     if (problem) console.error(`[HK-RIS] ADMIN_PASSWORD ditolak: ${problem}`);
     else if (!(await userByUsername(login))) {
-      await createUser({ username: login, name: 'Admin HR', title: 'Admin HR', role: 'hr' }, password, true);
+      await createUser({ username: login, name: 'Admin HR', title: 'Admin HR', role: 'admin' }, password, true);
       console.log(`[HK-RIS] Akun Admin HR "${login}" dibuat; ganti password saat login pertama.`);
     }
   }

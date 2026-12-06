@@ -216,6 +216,8 @@ async function main() {
   const hr = await openTab('hr');
   await login(hr, 'hr', DEMO_PW);
   check('HR login → /hr', (await hr.url()) === '/hr');
+  check('HR biasa tidak melihat menu "Akun HR & Owner"', await hr.eval("!document.querySelector('a[href=\"/hr/pengguna\"]')"));
+  check('HR biasa ditolak di /hr/pengguna (404)', (await hr.fetchStatus('/hr/pengguna')) === 404);
 
   const mulai = new Date(Date.now() - 30 * 60_000);
   const selesai = new Date(Date.now() + 5 * 3600_000);

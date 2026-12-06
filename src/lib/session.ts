@@ -8,16 +8,18 @@ import { CONSENT_VERSION, type Role } from '@/lib/types';
 export const AUTH_COOKIE = 'hk_ris_session';
 
 /**
- * Tiga peran:
+ * Empat peran:
  * - karyawan: absen dan melihat riwayatnya sendiri;
  * - hr: mengelola karyawan, jadwal, absensi (termasuk foto & koordinat), laporan, pengaturan;
+ * - admin (Admin HR, superadmin): semua hak HR + satu-satunya yang bisa membuat/mengelola akun HR & Owner;
  * - owner: dashboard baca-saja tanpa foto dan koordinat.
  */
 export type Permission = 'absen' | 'hr.lihat' | 'hr.ubah' | 'foto.lihat' | 'pengguna.kelola' | 'owner.lihat';
 
 const PERMISSIONS: Record<Role, readonly Permission[]> = {
   karyawan: ['absen'],
-  hr: ['hr.lihat', 'hr.ubah', 'foto.lihat', 'pengguna.kelola'],
+  hr: ['hr.lihat', 'hr.ubah', 'foto.lihat'],
+  admin: ['hr.lihat', 'hr.ubah', 'foto.lihat', 'pengguna.kelola'],
   owner: ['owner.lihat'],
 };
 
@@ -25,7 +27,7 @@ export function can(user: Pick<User, 'role'>, permission: Permission): boolean {
   return PERMISSIONS[user.role].includes(permission);
 }
 
-export const HOME: Record<Role, string> = { karyawan: '/absen', hr: '/hr', owner: '/owner' };
+export const HOME: Record<Role, string> = { karyawan: '/absen', hr: '/hr', admin: '/hr', owner: '/owner' };
 
 /** Pengguna yang sedang login, dihitung sekali per request. */
 export const currentSession = cache(async (): Promise<User | undefined> => {

@@ -34,6 +34,10 @@ export async function imporData(_prev: ImporState, form: FormData): Promise<Impo
     return gagal(`File tidak bisa dibaca: ${err instanceof Error ? err.message : String(err)}`);
   }
   const masalah = [...hasil.masalah];
+  // Akun HR/Owner hanya boleh dibuat Admin HR (superadmin) — juga lewat impor.
+  if (hasil.akun.length > 0 && !can(user, 'pengguna.kelola')) {
+    masalah.push(`Sheet "Akun HR & Owner" berisi ${hasil.akun.length} baris, padahal hanya Admin HR yang boleh membuat akun HR/Owner. Kosongkan sheet itu, atau minta Admin HR yang mengunggah.`);
+  }
 
   // Cocokkan nama shift karyawan dengan shift di file atau yang sudah ada di aplikasi.
   const adaShift = await repo.listShifts();

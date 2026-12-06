@@ -12,7 +12,7 @@ export default async function PenggunaPage() {
   const users = (await allUsers()).filter((u) => u.role !== 'karyawan');
   return (
     <>
-      <PageHead crumbs="HR · Pengaturan" title="Akun HR & Owner" lead="Akun karyawan dikelola di menu Karyawan (login dengan NIK + PIN)." />
+      <PageHead crumbs="HR · Pengaturan" title="Akun HR & Owner" lead="Khusus Admin HR. HR biasa tidak bisa membuka halaman ini. Akun karyawan dikelola di menu Karyawan (login NIK + PIN)." />
       <div className="stack">
         <div className="card">
           <h2>Buat akun</h2>
@@ -41,8 +41,8 @@ export default async function PenggunaPage() {
                     <td>{ROLE_LABEL[u.role]}</td>
                     <td>{!u.active ? <Badge>Nonaktif</Badge> : u.mustChangePassword ? <Badge tone="warn">Password sementara</Badge> : <Badge tone="good">Aktif</Badge>}</td>
                     <td>
-                      {u.id === me.id ? (
-                        <span className="small muted">Akun Anda</span>
+                      {u.id === me.id || u.role === 'admin' ? (
+                        <span className="small muted">{u.id === me.id ? 'Akun Anda' : 'Admin HR'}</span>
                       ) : (
                         <div className="row" style={{ alignItems: 'flex-start' }}>
                           <MiniAction action={resetPassword} fields={{ id: u.id }} label="Reset password" confirm={`Reset password ${u.name}?`} />
