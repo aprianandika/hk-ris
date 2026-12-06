@@ -9,6 +9,8 @@
 #   --branch B       bawaan: main
 #   --port P         port lokal aplikasi (hanya 127.0.0.1), bawaan 3440
 #   --no-ssl         lewati Certbot (mis. DNS belum siap; jalankan ulang nanti)
+#   --key FILE       pakai private key yang sudah terdaftar sebagai deploy key (mis. key yang
+#                    dipakai root untuk clone awal), supaya cukup SATU deploy key di GitHub
 #
 # Prinsip (VPS ini bisa dipakai aplikasi lain):
 #   - Node 22 dipasang TERISOLASI di /opt/hk-ris/node, tidak menyentuh Node sistem.
@@ -22,6 +24,7 @@ REPO=""
 BRANCH="main"
 APP_PORT="3440"
 SSL=1
+KEY_SRC=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
@@ -29,6 +32,7 @@ while [[ $# -gt 0 ]]; do
     --branch) BRANCH="$2"; shift 2 ;;
     --port) APP_PORT="$2"; shift 2 ;;
     --no-ssl) SSL=0; shift ;;
+    --key) KEY_SRC="$2"; shift 2 ;;
     *) echo "Opsi tidak dikenal: $1" >&2; exit 2 ;;
   esac
 done
@@ -102,6 +106,13 @@ echo "Node $($NODE_DIR/bin/node -v) (sistem tidak diubah)"
 
 say "5/9 Akses repo (deploy key read-only)"
 KEY=$BASE/.ssh/id_ed25519
+if [[ ! -f $KEY && -n "$KEY_SRC" ]]; then
+  [[ -f "$KEY_SRC" ]] || die "File key tidak ada: $KEY_SRC"
+  install -o hkris -g hkris -m 600 "$KEY_SRC" $KEY
+  ssh-keygen -y -f $KEY > $KEY.pub
+  chown hkris:hkris $KEY.pub
+  echo "Deploy key diambil dari $KEY_SRC (salinan root boleh dihapus setelah setup selesai)."
+fi
 if [[ ! -f $KEY ]]; then
   sudo -u hkris ssh-keygen -q -t ed25519 -N "" -C "hk-ris-vps-deploy" -f $KEY
 fi
