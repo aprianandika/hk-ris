@@ -4,10 +4,10 @@ import { allUsers } from '@/lib/db/auth';
 import { listKaryawan } from '@/lib/db/repo';
 import { requirePermission } from '@/lib/session';
 import { ROLE_LABEL } from '@/lib/types';
-import { JadikanHrForm, MiniAction } from '@/components/hr-forms';
+import { JadikanHrForm, MiniAction, TambahOwnerForm } from '@/components/hr-forms';
 import { Badge, PageHead } from '@/components/ui';
 
-export const metadata = { title: 'Akun HR' };
+export const metadata = { title: 'Akun HR & owner' };
 
 export default async function PenggunaPage() {
   const me = await requirePermission('pengguna.kelola');
@@ -17,7 +17,7 @@ export default async function PenggunaPage() {
   const calon = karyawan.filter((k) => k.aktif && k.userId && !k.hr).map(({ id, email, nama, jabatan }) => ({ id, email, nama, jabatan }));
   return (
     <>
-      <PageHead crumbs="HR · Pengaturan" title="Akun HR" lead="Khusus Superadmin. HR tetap karyawan: satu akun untuk absen sendiri dan memantau karyawan lain." />
+      <PageHead crumbs="HR · Pengaturan" title="Akun HR & owner" lead="Khusus Superadmin. HR absen dan memantau karyawan. Owner hanya melihat ringkasan di aplikasi owner." />
       <div className="stack">
         <div className="card">
           <h2>Tambah HR</h2>
@@ -25,6 +25,11 @@ export default async function PenggunaPage() {
             Pilih karyawan yang akan diberi akses HR. Belum ada di daftar? Tambahkan dulu di <Link href="/hr/karyawan">Karyawan</Link>.
           </p>
           <JadikanHrForm karyawan={calon} />
+        </div>
+        <div className="card">
+          <h2>Tambah owner</h2>
+          <p className="small muted">Akun ini hanya untuk aplikasi owner: melihat penjualan dan kehadiran, tanpa foto selfie dan lokasi karyawan.</p>
+          <TambahOwnerForm />
         </div>
         <div className="card">
           <div className="table-wrap">
@@ -61,7 +66,7 @@ export default async function PenggunaPage() {
                           <span className="small muted">{u.id === me.id ? 'Akun Anda' : 'Superadmin'}</span>
                         ) : (
                           <div className="row" style={{ alignItems: 'flex-start' }}>
-                            {u.role === 'hr' ? <MiniAction action={resetPassword} fields={{ id: u.id }} label="Reset password" confirm={`Reset password ${u.name}?`} /> : null}
+                            {u.role === 'hr' || u.role === 'owner' ? <MiniAction action={resetPassword} fields={{ id: u.id }} label="Reset password" confirm={`Reset password ${u.name}?`} /> : null}
                             {k?.hr && u.active ? (
                               <MiniAction
                                 action={cabutHr}
@@ -75,7 +80,7 @@ export default async function PenggunaPage() {
                               fields={{ id: u.id, aktif: u.active ? '0' : '1' }}
                               label={u.active ? 'Nonaktifkan' : 'Aktifkan'}
                               tone={u.active ? 'danger' : ''}
-                              confirm={u.active ? `Nonaktifkan ${u.name}? Ia tidak bisa login maupun absen.` : undefined}
+                              confirm={u.active ? u.role === 'owner' ? `Nonaktifkan ${u.name}? Ia langsung keluar dari aplikasi owner.` : `Nonaktifkan ${u.name}? Ia tidak bisa login maupun absen.` : undefined}
                             />
                           </div>
                         )}

@@ -23,6 +23,7 @@ export const AKSI_LABEL: Record<string, string> = {
   'pengguna.aktifkan': 'Mengaktifkan akun HR',
   'pengguna.cabut_hr': 'Mencabut akses HR',
   'pengguna.jadikan_hr': 'Memberi akses HR',
+  'pengguna.tambah_owner': 'Membuat akun owner',
   'pengguna.nonaktifkan': 'Menonaktifkan akun HR',
   'pengguna.reset_password': 'Mereset password HR',
   'privasi.setuju': 'Menyetujui pemberitahuan privasi',

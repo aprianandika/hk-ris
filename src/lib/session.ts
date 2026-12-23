@@ -12,7 +12,7 @@ export const AUTH_COOKIE = 'hk_ris_session';
  * - karyawan: absen dan melihat riwayatnya sendiri;
  * - hr: karyawan yang juga memantau: absen sendiri + kelola karyawan, jadwal, absensi (termasuk foto & koordinat), laporan;
  * - admin (Superadmin): panel HR + satu-satunya yang bisa menambah/mencabut akun HR; tidak absen;
- * - owner: tidak dipakai (rencana aplikasi monitoring terpisah) — tidak bisa login, tanpa izin apa pun.
+ * - owner: hanya untuk aplikasi owner lewat /api/owner (lib/owner.ts) — tidak bisa login di sini, tanpa izin apa pun.
  */
 export type Permission = 'absen' | 'hr.lihat' | 'hr.ubah' | 'foto.lihat' | 'pengguna.kelola' | 'owner.lihat';
 

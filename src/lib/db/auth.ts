@@ -173,10 +173,10 @@ function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function createSession(userId: number): Promise<{ token: string; expires: Date }> {
+export async function createSession(userId: number, jam = SESSION_HOURS): Promise<{ token: string; expires: Date }> {
   const token = randomBytes(32).toString('base64url');
   const now = new Date();
-  const expires = new Date(now.getTime() + SESSION_HOURS * 3_600_000);
+  const expires = new Date(now.getTime() + jam * 3_600_000);
   await pool().query('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', [
     tokenHash(token),
     userId,

@@ -350,6 +350,25 @@ export async function cabutHr(_prev: FormState, form: FormData): Promise<FormSta
   return { ok: true, errors: [], message: `Akses HR ${k.nama} dicabut; kembali absen dengan email + PIN.`, temporary: { username: k.email, password: pin } };
 }
 
+/** Akun aplikasi owner: berdiri sendiri, tidak terhubung ke data karyawan. */
+export async function tambahOwner(_prev: FormState, form: FormData): Promise<FormState> {
+  const user = await actor('pengguna.kelola');
+  if (isState(user)) return user;
+  const auth = await import('@/lib/db/auth');
+  const repo = await import('@/lib/db/repo');
+  const nama = str(form, 'nama');
+  const email = emailLogin(str(form, 'email'));
+  if (nama.length < 2 || nama.length > 120) return fail('Nama wajib diisi');
+  const masalah = emailLoginProblem(email);
+  if (masalah) return fail(masalah);
+  if (await auth.userByUsername(email)) return fail(`Email ${email} sudah dipakai`);
+  const pw = auth.temporaryPassword();
+  await auth.createUser({ username: email, name: nama, title: 'Owner', role: 'owner' }, pw, true);
+  await repo.audit(user.id, 'pengguna.tambah_owner', nama, email);
+  revalidatePath('/hr/pengguna');
+  return { ok: true, errors: [], message: `Akun owner ${nama} dibuat.`, temporary: { username: email, password: pw } };
+}
+
 export async function resetPassword(_prev: FormState, form: FormData): Promise<FormState> {
   const user = await actor('pengguna.kelola');
   if (isState(user)) return user;

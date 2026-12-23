@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { useFormSubmit } from '@/lib/use-form';
 import {
   bersihkanFotoSekarang,
-  jadikanHr,
+  jadikanHr, tambahOwner,
   koreksiAbsen,
   simpanIzin,
   simpanKaryawan,
@@ -469,6 +469,30 @@ export function JadikanHrForm({ karyawan }: { karyawan: Array<{ id: number; emai
         <div>
           <button className="btn primary" type="submit" disabled={pending}>
             {pending ? 'Menyimpan…' : 'Jadikan HR'}
+          </button>
+        </div>
+      </div>
+      <Outcome state={state} />
+    </form>
+  );
+}
+
+export function TambahOwnerForm() {
+  const { state, onSubmit, pending, ref } = useFormSubmit(tambahOwner, INITIAL_FORM, { resetOnSuccess: true });
+  return (
+    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 12 }}>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="o-nama">Nama</label>
+          <input id="o-nama" name="nama" className="input" required minLength={2} maxLength={120} autoComplete="off" />
+        </div>
+        <div className="field">
+          <label htmlFor="o-email">Email login (@hutankertas.id)</label>
+          <input id="o-email" name="email" className="input" required autoComplete="off" autoCapitalize="none" spellCheck={false} />
+        </div>
+        <div>
+          <button className="btn primary" type="submit" disabled={pending}>
+            {pending ? 'Menyimpan…' : 'Buat akun owner'}
           </button>
         </div>
       </div>

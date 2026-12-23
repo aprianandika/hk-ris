@@ -39,7 +39,7 @@ export async function passwordLogin(_prev: AuthState, form: FormData): Promise<A
     return { ok: false, errors: [WRONG] };
   }
   if (!user.active) return { ok: false, errors: ['Akun ini dinonaktifkan. Hubungi HR.'] };
-  if (user.role === 'owner') return { ok: false, errors: ['Akun Owner tidak dipakai di aplikasi absensi ini.'] };
+  if (user.role === 'owner') return { ok: false, errors: ['Akun owner dipakai di aplikasi owner, bukan di aplikasi absensi ini.'] };
 
   await auth.clearFailures(user.id);
   const { token, expires } = await auth.createSession(user.id);

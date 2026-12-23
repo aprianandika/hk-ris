@@ -42,9 +42,9 @@ export interface PapanHariIni {
   hitung: Record<StatusHarian, number>;
 }
 
-export async function papanHariIni(): Promise<PapanHariIni> {
+/** Papan satu hari; bawaan hari ini. Untuk hari yang sudah lewat, 'belum_absen' berarti tidak absen. */
+export async function papanHariIni(tanggal = wibDate(now())): Promise<PapanHariIni> {
   const saat = now();
-  const tanggal = wibDate(saat);
   const [ctx, absen, izin] = await Promise.all([konteksJadwal(tanggal, tanggal), absenAntara(tanggal, tanggal), izinAntara(tanggal, tanggal)]);
   const absenBy = new Map(absen.map((a) => [a.karyawanId, a]));
   const izinBy = new Map(izin.map((i) => [i.karyawanId, i]));

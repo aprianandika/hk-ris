@@ -39,7 +39,7 @@ function navFor(user: User): NavGroup[] {
       items: [
         { href: '/hr/pengaturan', label: 'Lokasi & privasi', icon: 'sliders' },
         // Hanya Superadmin yang bisa menambah & mencabut akun HR.
-        ...(can(user, 'pengguna.kelola') ? [{ href: '/hr/pengguna', label: 'Akun HR', icon: 'key' as const }] : []),
+        ...(can(user, 'pengguna.kelola') ? [{ href: '/hr/pengguna', label: 'Akun HR & owner', icon: 'key' as const }] : []),
         { href: '/hr/audit', label: 'Log audit', icon: 'shield' },
       ],
     },

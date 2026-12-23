@@ -1,6 +1,6 @@
 /**
  * admin = Superadmin: semua hak panel HR + satu-satunya yang menambah/mencabut akun HR.
- * owner = tidak dipakai lagi (2026-12-22): monitoring owner akan jadi aplikasi terpisah; login ditolak.
+ * owner = akun aplikasi owner (owner.hutankertas.id): membaca ringkasan lewat /api/owner, login di sini ditolak.
  */
 export const ROLES = ['karyawan', 'hr', 'admin', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
@@ -9,7 +9,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   karyawan: 'Karyawan',
   hr: 'HR',
   admin: 'Superadmin',
-  owner: 'Owner (tidak dipakai)',
+  owner: 'Owner',
 };
 
 /** Semua akun login memakai email dengan domain ini (sama seperti akun HK-POS). */

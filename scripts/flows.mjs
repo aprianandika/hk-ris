@@ -597,6 +597,44 @@ async function main() {
   check('Dashboard owner tertutup (404)', (await duo.fetchStatus('/owner')) === 404 && (await admin.fetchStatus('/owner')) === 404);
   await duo.shot('hr-absen.png');
 
+  // Akun aplikasi owner: dibuat Superadmin, hanya membaca lewat /api/owner
+  await admin.goto('/hr/pengguna');
+  const emailOwner = `pemilik${stamp.slice(-6)}@hutankertas.id`;
+  await admin.fill('#o-nama', 'Pemilik Uji');
+  await admin.fill('#o-email', emailOwner);
+  await admin.eval("document.querySelector('#o-email').form.requestSubmit()");
+  await admin.waitText('Akun owner Pemilik Uji dibuat');
+  const pwOwner = await admin.eval("document.querySelector('#o-email').form.querySelector('.alert.good strong.mono:last-of-type') ? [...document.querySelector('#o-email').form.querySelectorAll('.alert.good strong.mono')].pop().textContent : null");
+  const api = async (path, { method = 'GET', token, body } = {}) => {
+    const r = await fetch(`${BASE}/api/owner/${path}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) });
+    return { status: r.status, teks: await r.clone().text(), data: await r.json() };
+  };
+  const masukOwner = (email, password) => api('sesi', { method: 'POST', body: { email, password } });
+  check('API owner: tanpa token ditolak', (await api(`kehadiran?tanggal=${today}`)).status === 401);
+  check('API owner: password salah ditolak', (await masukOwner(emailOwner, 'salah12345')).status === 401);
+  check('API owner: akun Superadmin ditolak seperti password salah', (await masukOwner('adminhr', ADMIN_PW)).status === 401);
+  const o1 = await masukOwner(emailOwner, pwOwner);
+  check('API owner: masuk dengan password sementara', o1.status === 200 && o1.data.gantiPassword === true);
+  check('API owner: data tertutup sebelum ganti password', (await api(`kehadiran?tanggal=${today}`, { token: o1.data.token })).status === 401);
+  check('API owner: password lemah ditolak', (await api('password', { method: 'POST', token: o1.data.token, body: { lama: pwOwner, baru: 'pendek' } })).status === 400);
+  check('API owner: ganti password', (await api('password', { method: 'POST', token: o1.data.token, body: { lama: pwOwner, baru: 'UjiOwner2468' } })).status === 200);
+  const isi = await api(`kehadiran?tanggal=${today}&bulan=${today.slice(0, 7)}`, { token: o1.data.token });
+  check('API owner: papan hari ini & rekap bulan terbaca', isi.status === 200 && isi.data.hari.orang.length > 0 && isi.data.bulan.orang.length > 0);
+  check('API owner: tanpa foto, koordinat, NIK, dan nomor HP', [...new Set(isi.data.hari.orang.flatMap(Object.keys))].sort().join() === 'id,jabatan,masuk,nama,pulang,shift,shiftSelesai,status,telatMenit' && !isi.teks.includes(nik));
+  check('API owner: tanggal besok ditolak', (await api('kehadiran?tanggal=2999-01-01', { token: o1.data.token })).status === 400);
+  const pintu = await openTab('owner', phone);
+  await pintu.goto('/login');
+  await pintu.fill('#username', emailOwner);
+  await pintu.fill('#password', 'UjiOwner2468');
+  await pintu.eval("document.querySelector('form').requestSubmit()");
+  await pintu.waitText('Akun owner dipakai di aplikasi owner');
+  check('Akun owner tidak bisa masuk HK-RIS', (await pintu.url()) === '/login');
+  await admin.goto('/hr/pengguna');
+  await admin.eval('window.confirm = () => true');
+  await admin.eval(`[...[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('${emailOwner}')).querySelectorAll('button')].find((b) => b.textContent === 'Nonaktifkan').click()`);
+  await admin.waitText('Akun dinonaktifkan');
+  check('API owner: dinonaktifkan langsung berakhir', (await api('sesi', { token: o1.data.token })).status === 401);
+
   // HR lain mengubah data karyawan ini: peran HR harus tetap
   await hr.goto('/hr/karyawan');
   const baris = `[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('${nik}'))`;
