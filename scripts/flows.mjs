@@ -21,7 +21,8 @@ const PORT = 9351;
 const envFile = process.env.HK_ENV_FILE;
 const env = envFile ? JSON.parse(readFileSync(envFile, 'utf8')) : {};
 const DEMO_PW = process.env.HK_HR_PASSWORD ?? env.DEMO_PASSWORD;
-const DEMO_PIN = env.DEMO_PIN;
+const DEMO_PIN = env.DEMO_PIN; // PIN karyawan demo
+const ADMIN_PW = env.ADMIN_PASSWORD_BARU ?? env.ADMIN_PASSWORD;
 if (!DEMO_PW) throw new Error('Set HK_ENV_FILE (file env lokal) atau HK_HR_PASSWORD');
 
 // Pin Hutan Kertas + offset utara dalam meter.
@@ -212,11 +213,26 @@ async function main() {
   const nik = `E2E${stamp.slice(-8)}`;
   const today = wib().toISOString().slice(0, 10);
 
+  // Tes sebelumnya bisa berhenti di tengah: pastikan mode uji lokasi mati dulu.
+  const admin = await openTab('superadmin');
+  await login(admin, 'adminhr', ADMIN_PW);
+  await admin.goto('/hr/pengaturan');
+  if (await admin.eval("document.body.innerText.includes('Matikan mode uji')")) {
+    await admin.eval('window.confirm = () => true');
+    await admin.clickText('Matikan mode uji');
+    await admin.waitText('Nyalakan mode uji');
+  }
+
   // ── HR: shift uji yang sedang berjalan (mulai 30 menit lalu) + karyawan baru ──────────────
   const hr = await openTab('hr');
   await login(hr, 'hr', DEMO_PW);
   check('HR login → /hr', (await hr.url()) === '/hr');
-  check('HR biasa tidak melihat menu "Akun HR & Owner"', await hr.eval("!document.querySelector('a[href=\"/hr/pengguna\"]')"));
+  // Potret semua halaman panel untuk dilihat manusia.
+  for (const h of ['', '/absensi', '/karyawan', '/karyawan/impor', '/jadwal', '/izin', '/shift', '/pengaturan', '/audit']) {
+    await hr.goto(`/hr${h}`);
+    await hr.shot(`panel${h.replaceAll('/', '-') || '-hari-ini'}.png`);
+  }
+  check('HR biasa tidak melihat menu "Akun HR"', await hr.eval("!document.querySelector('a[href=\"/hr/pengguna\"]')"));
   check('HR biasa ditolak di /hr/pengguna (404)', (await hr.fetchStatus('/hr/pengguna')) === 404);
 
   const mulai = new Date(Date.now() - 30 * 60_000);
@@ -233,8 +249,11 @@ async function main() {
   check('HR menyimpan shift uji', true, `${hhmm(wib(mulai))}–${hhmm(wib(selesai))}`);
 
   await hr.goto('/hr/karyawan');
+  // Tunggu React siap: atribut yang diubah sebelum hidrasi memicu peringatan di console.
+  await hr.waitFor("Object.keys(document.querySelector('details')).some((k) => k.startsWith('__reactProps'))", 15000, 'halaman karyawan siap');
   await hr.eval("document.querySelector('details').open = true");
   await hr.fill('#nik-baru', nik);
+  await hr.fill('#em-baru', nik);
   await hr.fill('#nama-baru', `Uji Otomatis ${stamp.slice(-6)}`);
   await hr.fill('#jab-baru', 'Kru Uji');
   await hr.fill('#tgl-baru', today);
@@ -249,7 +268,10 @@ async function main() {
   // ── Karyawan: login pertama, ganti PIN, persetujuan ─────────────────────────────────────
   const phone = { width: 390, height: 844, mobile: true };
   const emp = await openTab('karyawan', phone);
+  await emp.goto('/login');
+  await emp.shot('login-hp.png');
   await login(emp, nik, pinSementara);
+  await emp.shot('pin-hp.png');
   check('Login pertama diarahkan ke ganti PIN', (await emp.url()) === '/akun/password');
   const pinBaru = '482915';
   await emp.fill('#current', pinSementara);
@@ -263,6 +285,7 @@ async function main() {
   await emp.eval("document.querySelector('form').requestSubmit()");
   await emp.waitFor("location.pathname === '/persetujuan'");
   check('Setelah ganti PIN → persetujuan privasi', true);
+  await emp.shot('persetujuan-hp.png');
   check('Pemberitahuan menyebut lokasi hanya saat absen & masa simpan foto', await emp.eval("document.body.innerText.includes('hanya pada saat Anda menekan tombol absen') && /dihapus otomatis setelah \\d+ hari/.test(document.body.innerText)"));
   check('Buka /absen sebelum setuju → dialihkan ke persetujuan', await emp.eval("fetch('/absen').then((r) => new URL(r.url).pathname === '/persetujuan')"));
   await emp.click('input[name=setuju]');
@@ -275,12 +298,16 @@ async function main() {
   await emp.goto('/absen');
   await emp.waitText('Di luar area');
   check('GPS 500 m: status "Di luar area", tombol nonaktif', await emp.eval("document.querySelector('.btn.block').disabled"));
-  await emp.clickText('Buka kamera');
+  await emp.shot('absen-luar-area.png');
+  await emp.geo(north(100), 12);
+  await emp.waitFor("!document.querySelector('.btn.block').disabled", 15000, 'tombol aktif di area');
+  await emp.click('.btn.block');
   await emp.waitFor("document.querySelector('.cam video')?.videoWidth > 0", 15000, 'video kamera');
   await sleep(600);
-  await emp.clickText('Ambil foto');
+  await emp.click('.rana');
   await emp.waitFor("document.querySelector('.cam img')", 10000, 'pratinjau selfie');
   check('Kamera palsu → selfie diambil', true);
+  await emp.shot('absen-cek-foto.png');
   // Klien "nakal": GPS HP terbaca di area (tombol aktif), tapi isi request diubah sebelum
   // dikirim. Server harus tetap menolak berdasarkan koordinat/akurasi yang diterimanya.
   const tamper = (lat, akurasi) =>
@@ -314,21 +341,54 @@ async function main() {
   await emp.waitText('Kurang akurat');
   check('GPS ±300 m: status "Kurang akurat", tombol nonaktif', await emp.eval("document.querySelector('.btn.block').disabled"));
 
+  // Mode uji: hanya Superadmin, dan server menolak lagi begitu dimatikan.
+  await hr.goto('/hr/pengaturan');
+  check('HR tidak bisa menyalakan mode uji lokasi', await hr.eval("!document.body.innerText.includes('Nyalakan mode uji')"));
+  const uji = async (label, hasil) => {
+    await admin.goto('/hr/pengaturan');
+    await admin.eval('window.confirm = () => true');
+    await admin.clickText(label);
+    await admin.waitText(hasil);
+  };
+  await uji('Nyalakan mode uji', 'Menyala s.d.');
+  await emp.geo(north(5000), 900);
+  await emp.goto('/absen');
+  await emp.waitText('Mode uji menyala');
+  await emp.click('.btn.block');
+  await emp.waitFor("document.querySelector('.cam video')?.videoWidth > 0", 15000, 'video kamera uji');
+  await sleep(600);
+  await emp.click('.rana');
+  await emp.waitFor("document.querySelector('.cam img')", 10000, 'pratinjau uji');
+  check('Mode uji: 5 km dari lokasi, tombol absen aktif', await emp.eval("!document.querySelector('.btn.block').disabled"));
+  await uji('Matikan mode uji', 'Nyalakan mode uji');
+  await emp.clickText('Absen masuk');
+  await emp.waitFor("Boolean(document.querySelector('.alert.bad'))", 20000, 'tolak setelah mode uji mati');
+  check('Mode uji dimatikan: server langsung menolak lagi', true, await emp.eval("document.querySelector('.alert.bad').innerText"));
+  await emp.geo(north(120), 12);
+  await emp.goto('/absen');
+  await emp.shot('beranda-hp.png', true);
+  await emp.waitText('Di area');
+  await emp.click('.btn.block');
+  await emp.waitFor("document.querySelector('.cam video')?.videoWidth > 0", 15000, 'video kamera ulang');
+  await sleep(600);
+  await emp.click('.rana');
+  await emp.waitFor("document.querySelector('.cam img')", 10000, 'pratinjau ulang');
+
   await emp.geo(north(120), 12);
   await emp.waitText('Di area');
   check('GPS 120 m akurasi 12 m: "Di area", tombol aktif', await emp.eval("!document.querySelector('.btn.block').disabled"));
   await emp.clickText('Absen masuk');
   await emp.waitFor("document.querySelector('.alert.good')?.innerText.includes('Absen masuk tercatat')", 20000, 'absen masuk sukses');
   const pesanMasuk = await emp.eval("document.querySelector('.alert.good').innerText");
-  check('Absen masuk diterima, telat ±30 menit', /telat (2\d|3\d) menit/.test(pesanMasuk), pesanMasuk);
+  check('Absen masuk diterima, telat ±30 menit', /telat (2\d|3\d) mnt/.test(pesanMasuk), pesanMasuk);
   await emp.waitText('Absen pulang');
-  await emp.shot('absen-hp-setelah-masuk.png', true);
+  await emp.shot('absen-hp-setelah-masuk.png');
 
   // Pulang: butuh selfie baru.
-  await emp.clickText('Buka kamera');
+  await emp.click('.btn.block');
   await emp.waitFor("document.querySelector('.cam video')?.videoWidth > 0", 15000, 'video kamera 2');
   await sleep(400);
-  await emp.clickText('Ambil foto');
+  await emp.click('.rana');
   await emp.waitFor("document.querySelector('.cam img')", 10000, 'pratinjau 2');
   // Klien nakal mengirim absen MASUK kedua kali: harus ditolak.
   await emp.eval(`(() => {
@@ -347,6 +407,45 @@ async function main() {
   check('Absen pulang diterima (pulang cepat)', true);
 
   await emp.goto('/riwayat');
+  await emp.shot('riwayat-hp.png');
+  // Foto profil: gambar uji 1200×800, kiri merah, tengah hijau, kanan biru.
+  const pilihFoto = () => emp.eval(`(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 1200, height: 800 });
+    const x = c.getContext('2d');
+    for (const [w, i] of [['#d22', 0], ['#2a2', 1], ['#22d', 2]]) { x.fillStyle = w; x.fillRect(i * 400, 0, 400, 800); }
+    const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const d = new DataTransfer(); d.items.add(new File([b], 'uji.png', { type: 'image/png' }));
+    const el = document.querySelector('#pilih-foto'); el.files = d.files; el.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const warnaTengah = (sel) => emp.eval(`(async () => { const i = document.querySelector('${sel}'); await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 1; const w = i.naturalWidth; c.getContext('2d').drawImage(i, w / 2, w / 2, 1, 1, 0, 0, 1, 1); return { w, h: i.naturalHeight, rgb: [...c.getContext('2d').getImageData(0, 0, 1, 1).data].slice(0, 3) }; })()`);
+  await emp.goto('/saya/foto');
+  await emp.shot('foto-kosong.png');
+  await pilihFoto();
+  await emp.waitFor("document.querySelector('.bingkai.geser img')", 10000, 'pratinjau foto profil');
+  await emp.shot('foto-atur.png');
+  // Geser jauh ke kiri: dibatasi di tepi kanan foto (biru).
+  await emp.eval(`(() => { const b = document.querySelector('.bingkai'); for (let i = 0; i < 40; i++) b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); })()`);
+  await sleep(200);
+  await emp.clickText('Simpan foto');
+  await emp.waitFor("location.pathname === '/saya' && document.querySelector('.avatar img')", 20000, 'foto profil tersimpan');
+  const hasil = await warnaTengah('.avatar img');
+  check('Foto profil tersimpan 512×512 sesuai posisi geser', hasil.w === 512 && hasil.h === 512 && hasil.rgb[2] > 150 && hasil.rgb[0] < 90, JSON.stringify(hasil));
+  const profilUrl = await emp.eval("document.querySelector('.avatar img').getAttribute('src')");
+  await emp.shot('saya-hp.png');
+  await emp.goto('/absen');
+  check('Foto profil tampil di beranda', await emp.eval(`document.querySelector('.avatar img')?.getAttribute('src') === '${profilUrl}'`));
+  await hr.goto('/hr/karyawan');
+  await hr.clickText('Ubah');
+  await hr.waitFor("document.querySelector('dialog[open] form')", 5000, 'jendela ubah karyawan');
+  await sleep(400);
+  await hr.shot('panel-ubah.png');
+  await hr.clickText('Tutup');
+  await hr.waitFor("!document.querySelector('dialog')", 5000, 'jendela ubah tertutup');
+  check('Jendela ubah karyawan bisa ditutup', true);
+  check('Foto profil tampil di daftar karyawan HR', await hr.eval(`Boolean(document.querySelector('tbody .avatar img[src="${profilUrl}"]'))`) && (await hr.fetchStatus(profilUrl)) === 200);
+  check('Tamu ditolak membuka foto profil (404)', (await fetch(BASE + profilUrl, { redirect: 'manual' })).status === 404);
+  await emp.goto('/riwayat');
+  check('Riwayat tidak melebar di HP', await emp.eval('document.documentElement.scrollWidth <= 390'));
   check('Riwayat menampilkan hari ini sebagai telat', await emp.eval("document.body.innerText.includes('Telat')"));
   check('Karyawan ditolak di /hr (404)', (await emp.fetchStatus('/hr')) === 404);
   check('Karyawan ditolak di /owner (404)', (await emp.fetchStatus('/owner')) === 404);
@@ -362,24 +461,23 @@ async function main() {
   check('Diagram radius tampil', await hr.eval("document.querySelectorAll('figure.rd').length === 2"));
   await hr.shot('hr-detail-absen.png', true);
   await hr.goto('/hr/audit');
-  check('Akses foto tercatat di log audit', await hr.eval(`document.body.innerText.includes('foto.lihat') && document.body.innerText.includes('${nik}')`));
+  check('Akses foto tercatat di log audit', await hr.eval(`document.body.innerText.includes('Membuka foto selfie') && document.body.innerText.includes('${nik}')`));
 
-  // ── Owner & karyawan lain tidak bisa membuka foto ──────────────────────────────────────
-  const owner = await openTab('owner');
-  await login(owner, 'owner', DEMO_PW);
-  check('Owner login → /owner', (await owner.url()) === '/owner');
-  check('Owner ditolak membuka foto (404)', (await owner.fetchStatus(fotoUrl)) === 404);
-  check('Owner ditolak di /hr/absensi (404)', (await owner.fetchStatus('/hr/absensi')) === 404);
-  check('Owner melihat karyawan uji di dashboard', await owner.eval(`document.body.innerText.includes('Uji Otomatis ${stamp.slice(-6)}')`));
-  check('Dashboard owner tanpa foto/koordinat', await owner.eval("!document.querySelector('img.selfie-thumb') && !/-6\\.36\\d{4}/.test(document.body.innerText)"));
-  await owner.shot('owner-dashboard.png', true);
+  // ── Karyawan lain & tamu tidak bisa membuka foto ───────────────────────────────────────
   check('Karyawan sendiri bisa membuka fotonya (200)', (await emp.fetchStatus(fotoUrl)) === 200);
   if (DEMO_PIN) {
     const lain = await openTab('karyawan-lain', phone);
     await login(lain, 'HK001', DEMO_PIN);
     check('Karyawan lain ditolak membuka foto (404)', (await lain.fetchStatus(fotoUrl)) === 404);
+    check('Karyawan lain ditolak membuka foto profil (404)', (await lain.fetchStatus(profilUrl)) === 404);
   }
   check('Tamu ditolak membuka foto (404)', (await fetch(BASE + fotoUrl, { redirect: 'manual' })).status === 404);
+
+  await emp.goto('/saya/foto');
+  await emp.eval('window.confirm = () => true');
+  await emp.clickText('Hapus foto');
+  await emp.waitFor("location.pathname === '/saya' && !document.querySelector('.avatar img')", 20000, 'foto profil terhapus');
+  check('Foto profil bisa dihapus pemiliknya', (await hr.fetchStatus(profilUrl + '?x')) === 404);
 
   // ── Laporan: CSV cocok dengan tabel ─────────────────────────────────────────────────────
   const bulan = today.slice(0, 7);
@@ -395,7 +493,123 @@ async function main() {
   check('CSV memuat karyawan uji', csv.body.includes(nik));
   await hr.shot('hr-laporan.png', true);
 
-  const allErrors = [hr, emp, owner].flatMap((t) => t.errors.map((e) => `[${t.name}] ${e}`)).filter((e) => !/404|Failed to load resource/.test(e));
+  // ── Superadmin: jadikan karyawan uji HR → absen + panel dengan satu akun → cabut lagi ──────
+  // Karyawan kedua absen sungguhan saat mode uji menyala, dari HP tanpa GPS.
+  await uji('Nyalakan mode uji', 'Menyala s.d.');
+  const nik2 = `GPS${stamp.slice(-8)}`;
+  await hr.goto('/hr/karyawan');
+  // Tunggu React siap: atribut yang diubah sebelum hidrasi memicu peringatan di console.
+  await hr.waitFor("Object.keys(document.querySelector('details')).some((k) => k.startsWith('__reactProps'))", 15000, 'halaman karyawan siap');
+  await hr.eval("document.querySelector('details').open = true");
+  for (const [sel, v] of [['#nik-baru', nik2], ['#em-baru', nik2], ['#nama-baru', `Tanpa GPS ${stamp.slice(-6)}`], ['#jab-baru', 'Kru'], ['#tgl-baru', today], ['#sh-baru', ''], ['#lb-baru', String(wib().getUTCDay())]]) await hr.fill(sel, v);
+  await hr.eval("document.querySelector('#nik-baru').form.requestSubmit()");
+  await hr.waitText('ditambahkan');
+  const pin2 = await hr.eval("[...document.querySelectorAll('.alert.good strong.mono')].pop()?.textContent");
+  // Koreksi HR kemarin: (a) karyawan pertama 09:00–21:00 = long shift, (b) karyawan kedua lupa absen pulang.
+  const kemarin = new Date(wib().getTime() - 86_400_000).toISOString().slice(0, 10);
+  const koreksi = async (nama, masuk, pulang) => {
+    await hr.goto(`/hr/absensi?tanggal=${kemarin}`);
+    const id = await hr.eval(`[...document.querySelectorAll('#k-emp option')].find((o) => o.textContent.includes('${nama} ${stamp.slice(-6)}')).value`);
+    for (const [sel, v] of [['#k-emp', id], ['#k-tgl', kemarin], ['#k-in', masuk], ['#k-out', pulang], ['#k-alasan', 'Uji otomatis E2E']]) await hr.fill(sel, v);
+    await hr.eval("document.querySelector('#k-emp').form.requestSubmit()");
+    await hr.waitText('dikoreksi.');
+    await hr.goto(`/hr/absensi?tanggal=${kemarin}`);
+    return hr.eval(`[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('${nama} ${stamp.slice(-6)}')).innerText`);
+  };
+  const barisLong = await koreksi('Uji Otomatis', '09:00', '21:00');
+  check('Pagi diteruskan sampai malam = Long shift', barisLong.includes('Long shift'), barisLong.replace(/\s+/g, ' ').slice(0, 90));
+  const barisSore = await koreksi('Tanpa GPS', '14:00', '');
+  check('Tanpa rencana shift: jam 14:00 terbaca shift Sore', barisSore.includes('Sore'));
+  // Dini hari shift Sore kemarin masih berjalan (tombolnya "Absen pulang"), jadi lupa pulang hanya bisa diuji siang hari.
+  const siang = wib().getUTCHours() >= 9 && wib().getUTCHours() < 23;
+  await koreksi('Tanpa GPS', '21:00', siang ? '' : '23:00'); // masih dalam 26 jam
+  const tanpaGps = await openTab('tanpa-gps', phone);
+  await login(tanpaGps, nik2, pin2);
+  for (const [sel, v] of [['#current', pin2], ['#next', '730518'], ['#confirm', '730518']]) await tanpaGps.fill(sel, v);
+  await tanpaGps.eval("document.querySelector('form').requestSubmit()");
+  await tanpaGps.waitFor("location.pathname === '/persetujuan'");
+  await tanpaGps.click('input[name=setuju]');
+  await tanpaGps.eval("document.querySelector('input[name=setuju]').form.requestSubmit()");
+  await tanpaGps.waitFor("location.pathname === '/absen'");
+  // Browser tanpa posisi sama sekali: panel tidak pernah menerima koordinat.
+  await tanpaGps.waitText('Mode uji menyala');
+  // Setelah absen shift pertama dibuka (lihat batasPulang), catatan kemarin tidak menghalangi.
+  if (siang)
+    check('Lupa pulang kemarin → langsung bisa absen masuk + diberi tahu', await tanpaGps.eval("document.body.innerText.includes('belum tercatat') && document.querySelector('.btn.block').innerText.includes('Absen masuk')"));
+  await tanpaGps.eval(`(() => {
+    const asli = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.__sisi = [];
+    navigator.mediaDevices.getUserMedia = (c) => { window.__sisi.push(c.video.facingMode); return asli(c); };
+  })()`);
+  await tanpaGps.click('.btn.block');
+  await tanpaGps.waitFor("document.querySelector('.cam video')?.videoWidth > 0", 15000, 'video kamera tanpa GPS');
+  await sleep(600);
+  await tanpaGps.clickText('Kamera belakang');
+  await tanpaGps.waitFor("document.querySelector('.cam video')?.videoWidth > 0 && document.querySelector('.cam video').ariaLabel === 'Kamera belakang'", 15000, 'video kamera belakang');
+  check('Kamera bisa ditukar depan → belakang, tidak dicerminkan', await tanpaGps.eval("window.__sisi.join() === 'user,environment' && getComputedStyle(document.querySelector('.cam video')).transform === 'none'"));
+  await sleep(600);
+  await tanpaGps.shot('absen-kamera-belakang.png');
+  await tanpaGps.click('.rana');
+  await tanpaGps.waitFor("document.querySelector('.cam img')", 10000, 'pratinjau tanpa GPS');
+  const adaPosisi = await tanpaGps.eval("document.body.innerText.includes('dari titik')");
+  await tanpaGps.clickText('Absen masuk');
+  await tanpaGps.waitText('Mode uji: lokasi tidak dicek');
+  check('Mode uji: absen masuk tanpa GPS diterima', !adaPosisi);
+  check('Masuk di hari libur dicatat lembur', await tanpaGps.eval("document.body.innerText.includes('sebagai lembur') && document.body.innerText.includes('Lembur (hari libur)')"));
+  await uji('Matikan mode uji', 'Nyalakan mode uji');
+  await hr.goto(`/hr/absensi?tanggal=${today}`);
+  const label = (nama) => hr.eval(`[...[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('${nama} ${stamp.slice(-6)}')).querySelectorAll('.badge')].map((b) => b.textContent)`);
+  check('Absen mode uji berlabel "Uji" di panel HR', (await label('Tanpa GPS')).includes('Uji'));
+  check('Absen normal tidak berlabel "Uji"', !(await label('Uji Otomatis')).includes('Uji'));
+  check('Superadmin tidak punya menu absen', await admin.eval("!document.querySelector('a[href=\"/absen\"]')"));
+  check('Superadmin ditolak di /absen (404)', (await admin.fetchStatus('/absen')) === 404);
+  await admin.goto('/hr/pengguna');
+  const userHr = `${nik.toLowerCase()}@hutankertas.id`;
+  const opt = await admin.eval(`[...document.querySelectorAll('#u-kar option')].find((o) => o.textContent.includes('${userHr}'))?.value`);
+  await admin.fill('#u-kar', opt);
+  await admin.eval("document.querySelector('#u-kar').form.requestSubmit()");
+  await admin.waitText('sekarang HR');
+  const pwHr = await admin.eval("[...document.querySelectorAll('.alert.good strong.mono')].pop()?.textContent");
+  check('Superadmin menjadikan karyawan sebagai HR', Boolean(pwHr), userHr);
+  await emp.goto('/absen');
+  check('Sesi lama karyawan itu berakhir', (await emp.url()) === '/login');
+
+  const duo = await openTab('hr-karyawan', phone);
+  await login(duo, userHr, pwHr);
+  const pwBaru = 'UjiPeran2468';
+  await duo.fill('#current', pwHr);
+  await duo.fill('#next', pwBaru);
+  await duo.fill('#confirm', pwBaru);
+  await duo.eval("document.querySelector('form').requestSubmit()");
+  await duo.waitFor("location.pathname === '/hr'", 20000, 'HR baru masuk panel');
+  check('HR baru masuk panel monitoring', true);
+  await duo.shot('panel-di-hp.png', true);
+  for (const [n, p] of [['karyawan', '/hr/karyawan'], ['absensi', '/hr/absensi'], ['laporan', '/hr/laporan'], ['jadwal', '/hr/jadwal'], ['izin', '/hr/izin'], ['audit', '/hr/audit'], ['shift', '/hr/shift']]) {
+    await duo.goto(p);
+    await sleep(500);
+    await duo.shot(`hp-${n}.png`);
+    check(`Panel ${n} di HP tidak melebar`, await duo.eval('document.documentElement.scrollWidth <= 390'));
+  }
+  await duo.goto('/absen');
+  check('HR yang sama bisa absen & melihat absennya', await duo.eval("document.body.innerText.includes('Absen hari ini lengkap')"));
+  check('Layar absen HR punya tautan Panel HR', await duo.eval("Boolean(document.querySelector('.m-nav a[href=\"/hr\"]'))"));
+  check('HR ditolak mengelola akun HR (404)', (await duo.fetchStatus('/hr/pengguna')) === 404);
+  check('Dashboard owner tertutup (404)', (await duo.fetchStatus('/owner')) === 404 && (await admin.fetchStatus('/owner')) === 404);
+  await duo.shot('hr-absen.png');
+
+  // HR lain mengubah data karyawan ini: peran HR harus tetap
+  await hr.goto('/hr/karyawan');
+  const baris = `[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('${nik}'))`;
+  check('HR tidak bisa reset/nonaktifkan akun HR lain', await hr.eval(`${baris}.innerText.includes('Dikelola Superadmin') && !${baris}.innerText.includes('Reset PIN')`));
+
+  await admin.goto('/hr/pengguna');
+  await admin.eval('window.confirm = () => true');
+  await admin.eval(`[...${baris}.querySelectorAll('button')].find((b) => b.textContent === 'Cabut akses HR').click()`);
+  await admin.waitFor(`!${baris}`, 20000, 'akun hilang dari daftar HR');
+  await duo.goto('/hr');
+  check('Akses HR dicabut langsung berlaku', (await duo.url()) === '/login');
+
+  const allErrors = [hr, emp, admin, duo].flatMap((t) => t.errors.map((e) => `[${t.name}] ${e}`)).filter((e) => !/404|Failed to load resource/.test(e));
   check('Tanpa error JS di console', allErrors.length === 0, allErrors.slice(0, 3).join(' | '));
 }
 

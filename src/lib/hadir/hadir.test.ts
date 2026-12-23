@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   cekLokasi,
-  jendelaMasuk,
+  batasPulang,
+  deteksiShift,
   LOKASI_DEFAULT,
   selesaiShift,
   shiftEfektif,
+  shiftLanjutan,
   statusMasuk,
   statusPulang,
   toE6,
@@ -70,16 +72,17 @@ describe('geofence Hutan Kertas', () => {
 describe('shift & status', () => {
   const k = { id: 7, shiftBawaanId: 1, hariLibur: 2 };
   it('shift efektif: bawaan, libur mingguan Selasa, dan pengecualian HR', () => {
-    expect(shiftEfektif(k, '2026-12-07', undefined, SHIFTS)?.nama).toBe('Pagi'); // Senin
+    expect(shiftEfektif(k, '2026-12-07', undefined, SHIFTS)).toBe(PAGI); // Senin
     expect(shiftEfektif(k, '2026-12-08', undefined, SHIFTS)).toBeNull(); // Selasa
     const ex = new Map<string, number | null>([
       ['2026-12-08', 2],
       ['2026-12-09', null],
     ]);
-    expect(shiftEfektif(k, '2026-12-08', ex, SHIFTS)?.nama).toBe('Sore');
+    expect(shiftEfektif(k, '2026-12-08', ex, SHIFTS)).toBe(SORE);
     expect(shiftEfektif(k, '2026-12-09', ex, SHIFTS)).toBeNull();
-    expect(shiftEfektif({ ...k, shiftBawaanId: null }, '2026-12-07', undefined, SHIFTS)).toBeNull();
-    expect(shiftEfektif(k, '2026-12-07', undefined, new Map([[1, { ...PAGI, aktif: false }]]))).toBeNull();
+    expect(shiftEfektif({ ...k, shiftBawaanId: null }, '2026-12-07', undefined, SHIFTS)).toBe('bebas');
+    expect(shiftEfektif({ ...k, shiftBawaanId: null }, '2026-12-08', undefined, SHIFTS)).toBeNull(); // libur → lembur
+    expect(shiftEfektif(k, '2026-12-07', undefined, new Map([[1, { ...PAGI, aktif: false }]]))).toBe('bebas');
   });
   it('telat dihitung setelah toleransi, menit dari jam mulai', () => {
     expect(statusMasuk('2026-12-07', PAGI, at('2026-12-07', '08:40'))).toEqual({ status: 'tepat', telatMenit: 0 });
@@ -93,10 +96,39 @@ describe('shift & status', () => {
     expect(selesaiShift('2026-12-07', MALAM).toISOString()).toBe(at('2026-12-08', '06:00').toISOString());
     expect(statusPulang('2026-12-07', MALAM, at('2026-12-08', '05:00'))).toEqual({ status: 'cepat', cepatMenit: 60 });
   });
-  it('jendela absen masuk: 2 jam sebelum mulai sampai shift selesai', () => {
-    expect(jendelaMasuk('2026-12-07', SORE, at('2026-12-07', '11:59'))).toMatchObject({ ok: false, alasan: 'belum' });
-    expect(jendelaMasuk('2026-12-07', SORE, at('2026-12-07', '12:00')).ok).toBe(true);
-    expect(jendelaMasuk('2026-12-07', SORE, at('2026-12-07', '22:00'))).toMatchObject({ ok: false, alasan: 'lewat' });
+  // Jam asli Hutan Kertas: shift 1 08–18, shift 2 15–01.
+  const S1: Shift = { ...PAGI, mulai: '08:00', selesai: '18:00' };
+  const S2: Shift = { ...SORE, mulai: '15:00', selesai: '01:00' };
+  const HKS = [S1, S2];
+  const T = '2026-12-07';
+  it('shift dibaca dari jam absen (±60 menit), di luar itu shift yang sedang berjalan', () => {
+    const d = (jam: string) => deteksiShift(T, HKS, at(T, jam));
+    expect(d('06:59')).toMatchObject({ ok: false, alasan: 'belum', bukaPukul: at(T, '07:00') });
+    for (const jam of ['07:00', '08:00', '09:00', '12:00', '13:59']) expect(d(jam)).toEqual({ ok: true, shift: S1 });
+    for (const jam of ['14:00', '15:00', '16:00', '23:30']) expect(d(jam)).toEqual({ ok: true, shift: S2 });
+    expect(deteksiShift(T, [PAGI], at(T, '18:30'))).toEqual({ ok: false, alasan: 'lewat' });
+    expect(deteksiShift(T, [{ ...S1, aktif: false }, S2], at(T, '08:00'))).toMatchObject({ ok: false, alasan: 'belum', shift: S2 });
+  });
+  it('dua shift sama-sama cocok: rencana HR didahulukan, tanpa rencana yang terdekat', () => {
+    const X = { ...S1, id: 9, mulai: '08:40' };
+    expect(deteksiShift(T, [S1, X], at(T, '08:30'))).toEqual({ ok: true, shift: X });
+    expect(deteksiShift(T, [S1, X], at(T, '08:30'), S1)).toEqual({ ok: true, shift: S1 });
+  });
+  it('long shift hanya untuk shift 1 yang lanjut ke shift 2', () => {
+    expect(shiftLanjutan(T, S1, HKS)).toBe(S2);
+    expect(shiftLanjutan(T, S2, HKS)).toBeNull();
+    expect(statusPulang(T, S1, at(T, '19:00'), S2).status).toBe('tepat');
+    expect(statusPulang(T, S1, at(T, '23:59'), S2)).toEqual({ status: 'tepat', cepatMenit: 0 });
+    expect(statusPulang(T, S1, at('2026-12-08', '00:00'), S2).status).toBe('long');
+    expect(statusPulang(T, S1, at('2026-12-08', '01:00'), S2)).toEqual({ status: 'long', cepatMenit: 0 });
+    expect(statusPulang(T, S2, at('2026-12-08', '03:00'), null).status).toBe('tepat');
+    expect(statusPulang(T, null, at('2026-12-08', '01:00')).status).toBe('libur'); // lembur
+  });
+  it('lupa absen pulang: catatan kemarin tertutup saat absen shift 1 hari berikutnya dibuka', () => {
+    expect(batasPulang(T, S2, HKS)).toEqual(at('2026-12-08', '07:00'));
+    expect(batasPulang(T, S1, HKS)).toEqual(at('2026-12-08', '07:00'));
+    expect(batasPulang(T, null, HKS)).toEqual(at('2026-12-08', '07:00'));
+    expect(batasPulang(T, S2, [{ ...S1, mulai: '02:00' }, S2])).toEqual(at('2026-12-08', '02:00')); // minimal 1 jam setelah selesai
   });
 });
 
@@ -115,6 +147,8 @@ describe('rekap', () => {
 
   it('status harian', () => {
     const t = '2026-12-07';
+    expect(statusHarian(t, 'bebas', undefined, undefined, at(t, '14:10'), [PAGI, SORE])).toBe('belum_mulai');
+    expect(statusHarian(t, 'bebas', undefined, undefined, at(t, '14:11'), [PAGI, SORE])).toBe('belum_absen');
     expect(statusHarian(t, PAGI, undefined, undefined, at(t, '09:05'))).toBe('belum_mulai');
     expect(statusHarian(t, PAGI, undefined, undefined, at(t, '09:11'))).toBe('belum_absen');
     expect(statusHarian(t, null, undefined, undefined, at(t, '09:11'))).toBe('libur');
@@ -153,6 +187,7 @@ describe('rekap', () => {
       pulangCepatMenit: 60,
       tanpaPulang: 1,
       masukLibur: 1,
+      lemburMenit: 240,
       sakit: 1,
       alpa: 1,
       menitKerja: 490 + 240 + 395,

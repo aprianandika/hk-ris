@@ -19,7 +19,11 @@ export type NavIcon =
   | 'shield'
   | 'history'
   | 'user'
-  | 'chart';
+  | 'chart'
+  | 'masuk'
+  | 'keluar'
+  | 'tukar'
+  | 'cek';
 
 const PATHS: Record<NavIcon, string> = {
   home: 'M3 10.5 12 3l9 7.5M5 9.5V21h5v-6h4v6h5V9.5',
@@ -40,12 +44,16 @@ const PATHS: Record<NavIcon, string> = {
   shield: 'M12 3 4.5 6v5.5c0 4.6 3.1 8.3 7.5 9.5 4.4-1.2 7.5-4.9 7.5-9.5V6L12 3ZM9 12l2 2 4-4',
   history: 'M3.5 12a8.5 8.5 0 1 0 2.5-6M3 4v4h4M12 8v4l3 2',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5',
+  masuk: 'M14 4h5v16h-5M4 12h11M11 8l4 4-4 4',
+  keluar: 'M10 4H5v16h5M9 12h11M16 8l4 4-4 4',
+  tukar: 'M4 9.5a8 8 0 0 1 15-1.5M20 14.5A8 8 0 0 1 5 16M19 3v5h-5M5 21v-5h5',
+  cek: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8 12l3 3 5-6',
   chart: 'M4 20V11M10 20V5M16 20v-6M2 20h20',
 };
 
 export function Icon({ name, className = 'nav-icon' }: { name: NavIcon; className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
   );

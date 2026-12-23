@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getAbsen, getKaryawan, getPengaturan, listKaryawan } from '@/lib/db/repo';
 import { jam, meter } from '@/lib/format';
-import { longDate, now, wibDate, wibTime } from '@/lib/hadir/waktu';
+import { durasi, longDate, now, wibDate, wibTime } from '@/lib/hadir/waktu';
 import { requirePermission } from '@/lib/session';
 import { KoreksiForm } from '@/components/hr-forms';
 import { RadiusDiagram } from '@/components/radius-diagram';
@@ -19,9 +19,15 @@ export default async function DetailAbsenPage({ params }: { params: Promise<{ id
   const [k, p, semua] = await Promise.all([getKaryawan(a.karyawanId), getPengaturan(), listKaryawan()]);
   const titik = { name: p.lokasi.nama, latE6: p.lokasi.latE6, lngE6: p.lokasi.lngE6, radiusM: p.lokasi.radiusM };
 
-  const sisi = (label: string, saat: Date | null, lat: number | null, lng: number | null, akurasi: number | null, jarak: number | null, foto: string | null) => (
+  const sisi = (label: string, saat: Date | null, lat: number | null, lng: number | null, akurasi: number | null, jarak: number | null, foto: string | null, label2: React.ReactNode) => (
     <div className="card">
-      <h2>{label}</h2>
+      <div className="spread" style={{ marginBottom: 16 }}>
+        <div className="row">
+          <h2 style={{ margin: 0 }}>{label}</h2>
+          {label2}
+        </div>
+        {saat ? <span className="stamp" style={{ fontSize: 24, lineHeight: '32px' }}>{wibTime(saat)}</span> : null}
+      </div>
       {saat ? (
         <div className="grid grid-2" style={{ gap: 16, alignItems: 'start' }}>
           <div className="stack" style={{ gap: 8 }}>
@@ -33,12 +39,14 @@ export default async function DetailAbsenPage({ params }: { params: Promise<{ id
             )}
             <div className="small muted">Membuka foto tercatat di log audit.</div>
           </div>
-          <div className="stack" style={{ gap: 10 }}>
+          <div className="stack" style={{ gap: 12 }}>
             <dl className="dl small">
-              <dt>Jam (server)</dt>
-              <dd>
-                <strong>{wibTime(saat)}</strong> WIB{wibDate(saat) !== a.tanggal ? ` (${longDate(wibDate(saat))})` : ''}
-              </dd>
+              {wibDate(saat) !== a.tanggal ? (
+                <>
+                  <dt>Tanggal</dt>
+                  <dd>{longDate(wibDate(saat))}</dd>
+                </>
+              ) : null}
               <dt>Jarak</dt>
               <dd>{meter(jarak)}</dd>
               <dt>Akurasi GPS</dt>
@@ -64,7 +72,7 @@ export default async function DetailAbsenPage({ params }: { params: Promise<{ id
         title={`${k?.nama ?? 'Karyawan'} · ${longDate(a.tanggal)}`}
         lead={
           <>
-            {a.shiftNama ? `Shift ${a.shiftNama} ${a.shiftMulai}–${a.shiftSelesai}` : 'Hari libur'} · masuk {jam(a.masuk)} · pulang {jam(a.pulang)}
+            {a.shiftNama ? `Shift ${a.shiftNama} ${a.shiftMulai}–${a.shiftSelesai}` : 'Lembur (hari libur)'} · masuk {jam(a.masuk)} · pulang {jam(a.pulang)}
           </>
         }
         actions={
@@ -74,16 +82,15 @@ export default async function DetailAbsenPage({ params }: { params: Promise<{ id
         }
       />
       <div className="stack">
+        {a.sumber === 'uji' || a.dikoreksiOleh ? (
         <div className="row">
-          {a.statusMasuk === 'telat' ? <Badge tone="warn">Telat {a.telatMenit} menit</Badge> : null}
-          {a.statusMasuk === 'tepat' ? <Badge tone="good">Masuk tepat waktu</Badge> : null}
-          {a.statusMasuk === 'libur' ? <Badge tone="info">Masuk di hari libur</Badge> : null}
-          {a.statusPulang === 'cepat' ? <Badge tone="warn">Pulang cepat {a.cepatMenit} menit</Badge> : null}
+          {a.sumber === 'uji' ? <Badge tone="warn">Mode uji: lokasi tidak dicek</Badge> : null}
           {a.dikoreksiOleh ? <Badge tone="info">Dikoreksi HR: {a.alasanKoreksi}</Badge> : null}
         </div>
+        ) : null}
         <div className="grid grid-2">
-          {sisi('Masuk', a.masuk, a.masukLatE6, a.masukLngE6, a.masukAkurasiM, a.masukJarakM, a.masukFoto)}
-          {sisi('Pulang', a.pulang, a.pulangLatE6, a.pulangLngE6, a.pulangAkurasiM, a.pulangJarakM, a.pulangFoto)}
+          {sisi('Masuk', a.masuk, a.masukLatE6, a.masukLngE6, a.masukAkurasiM, a.masukJarakM, a.masukFoto, a.statusMasuk === 'telat' ? <Badge tone="warn">Telat {durasi(a.telatMenit)}</Badge> : a.statusMasuk === 'tepat' ? <Badge tone="good">Tepat waktu</Badge> : a.statusMasuk === 'libur' ? <Badge tone="info">Lembur</Badge> : null)}
+          {sisi('Pulang', a.pulang, a.pulangLatE6, a.pulangLngE6, a.pulangAkurasiM, a.pulangJarakM, a.pulangFoto, a.statusPulang === 'long' ? <Badge tone="info">Long shift</Badge> : a.statusPulang === 'cepat' ? <Badge tone="warn">Cepat {durasi(a.cepatMenit)}</Badge> : null)}
         </div>
         <div className="card">
           <h2>Koreksi</h2>

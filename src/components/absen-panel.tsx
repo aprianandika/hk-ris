@@ -1,7 +1,7 @@
 'use client';
 
 // Panel absen di HP: (1) lokasi GPS dibaca saat halaman ini terbuka saja, (2) selfie live dari
-// kamera depan (tanpa pilihan galeri), (3) kirim. Server memeriksa ulang semuanya.
+// kamera depan/belakang (tanpa pilihan galeri), (3) kirim. Server memeriksa ulang semuanya.
 
 import { useActionState, useEffect, useRef, useState, startTransition } from 'react';
 import { absen } from '@/app/actions/absen';
@@ -29,26 +29,22 @@ function pesanGps(err: GeolocationPositionError): string {
   return 'Lokasi tidak tersedia. Nyalakan GPS/Lokasi di HP lalu muat ulang halaman.';
 }
 
-export function AbsenPanel({ jenis, lokasi, serverNow }: { jenis: 'masuk' | 'pulang'; lokasi: LokasiAbsen; serverNow: number }) {
+/** `children` = isi kartu shift; panel menambahkan baris lokasi, tombol absen, dan kamera layar penuh. */
+export function AbsenPanel({ jenis, lokasi, uji = false, children }: { jenis: 'masuk' | 'pulang'; uji?: boolean; lokasi: LokasiAbsen; children: React.ReactNode }) {
   const [state, action, pending] = useActionState(absen, INITIAL_FORM);
   const [gps, setGps] = useState<Gps>({ tahap: 'mencari' });
   const [aman, setAman] = useState(true);
+  const [buka, setBuka] = useState(false);
   const [kamera, setKamera] = useState<'mati' | 'menyala' | 'error'>('mati');
+  const [sisi, setSisi] = useState<'user' | 'environment'>('user');
+  const [cermin, setCermin] = useState(true);
   const [kameraPesan, setKameraPesan] = useState('');
   const [foto, setFoto] = useState<{ blob: Blob; url: string } | null>(null);
-  const [jamKini, setJamKini] = useState<string>('');
+  // Pesan server dari percobaan sebelumnya disembunyikan begitu kamera dibuka lagi.
+  const [segar, setSegar] = useState<typeof state | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-
-  // Jam mengikuti jam server (selisih dihitung sekali), hanya untuk tampilan.
-  useEffect(() => {
-    const offset = serverNow - Date.now();
-    const fmt = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-    const tick = () => setJamKini(fmt.format(new Date(Date.now() + offset)).replaceAll('.', ':'));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [serverNow]);
+  const mintaRef = useRef(0);
 
   // GPS hanya aktif selama halaman absen terbuka; berhenti saat ditutup.
   useEffect(() => {
@@ -81,7 +77,13 @@ export function AbsenPanel({ jenis, lokasi, serverNow }: { jenis: 'masuk' | 'pul
     setKamera('mati');
   };
 
-  useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
+  useEffect(
+    () => () => {
+      mintaRef.current++;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    },
+    [],
+  );
 
   // Pasang stream setelah elemen <video> benar-benar ter-render.
   useEffect(() => {
@@ -94,22 +96,46 @@ export function AbsenPanel({ jenis, lokasi, serverNow }: { jenis: 'masuk' | 'pul
 
   useEffect(() => {
     if (state.ok) {
+      navigator.vibrate?.(60);
       matikanKamera();
       setFoto(null);
+      setBuka(false);
     }
   }, [state]);
 
-  const bukaKamera = async () => {
+  // Layar kamera menutup halaman: halaman di belakangnya tidak ikut tergulir.
+  useEffect(() => {
+    if (!buka) return;
+    const lama = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = lama;
+    };
+  }, [buka]);
+
+  const bukaKamera = async (pilih: 'user' | 'environment' = sisi) => {
+    const ke = ++mintaRef.current;
+    matikanKamera();
+    setBuka(true);
+    setSegar(state);
+    setSisi(pilih);
     setKameraPesan('');
     if (foto) {
       URL.revokeObjectURL(foto.url);
       setFoto(null);
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: pilih, width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false });
+      if (ke !== mintaRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
+      // HP tanpa kamera belakang tetap memberi kamera depan: cerminkan sesuai kamera yang benar-benar dipakai.
+      setCermin((stream.getVideoTracks()[0]?.getSettings().facingMode ?? pilih) !== 'environment');
       setKamera('menyala');
     } catch (err) {
+      if (ke !== mintaRef.current) return;
       setKamera('error');
       const name = err instanceof DOMException ? err.name : '';
       setKameraPesan(
@@ -122,6 +148,14 @@ export function AbsenPanel({ jenis, lokasi, serverNow }: { jenis: 'masuk' | 'pul
     }
   };
 
+  const batal = () => {
+    mintaRef.current++;
+    matikanKamera();
+    if (foto) URL.revokeObjectURL(foto.url);
+    setFoto(null);
+    setBuka(false);
+  };
+
   const ambilFoto = () => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
@@ -130,7 +164,7 @@ export function AbsenPanel({ jenis, lokasi, serverNow }: { jenis: 'masuk' | 'pul
     canvas.height = FOTO_H;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    // Potong tengah ke rasio 3:4, lalu cerminkan seperti yang dilihat di layar.
+    // Potong tengah ke rasio 3:4; kamera depan dicerminkan seperti yang dilihat di layar.
     const target = FOTO_W / FOTO_H;
     let sw = v.videoWidth;
     let sh = v.videoHeight;
@@ -138,8 +172,10 @@ export function AbsenPanel({ jenis, lokasi, serverNow }: { jenis: 'masuk' | 'pul
     else sh = Math.round(sw / target);
     const sx = (v.videoWidth - sw) / 2;
     const sy = (v.videoHeight - sh) / 2;
-    ctx.translate(FOTO_W, 0);
-    ctx.scale(-1, 1);
+    if (cermin) {
+      ctx.translate(FOTO_W, 0);
+      ctx.scale(-1, 1);
+    }
     ctx.drawImage(v, sx, sy, sw, sh, 0, 0, FOTO_W, FOTO_H);
     canvas.toBlob(
       (blob) => {
@@ -155,127 +191,134 @@ export function AbsenPanel({ jenis, lokasi, serverNow }: { jenis: 'masuk' | 'pul
   const pos = gps.tahap === 'ok' ? gps.pos : null;
   const diArea = pos ? pos.jarakM <= lokasi.radiusM : false;
   const akurat = pos ? pos.akurasi <= lokasi.akurasiMaksM : false;
-  const siap = Boolean(pos && diArea && akurat && foto && !pending);
+  const siap = Boolean((uji || (pos && diArea && akurat)) && foto && !pending);
 
   const kirim = () => {
-    if (!pos || !foto) return;
+    if (!foto || (!pos && !uji)) return;
     const fd = new FormData();
     fd.set('jenis', jenis);
-    fd.set('lat', String(pos.lat));
-    fd.set('lng', String(pos.lng));
-    fd.set('akurasi', String(pos.akurasi));
+    if (pos) {
+      fd.set('lat', String(pos.lat));
+      fd.set('lng', String(pos.lng));
+      fd.set('akurasi', String(pos.akurasi));
+    }
     fd.set('foto', new File([foto.blob], 'selfie.jpg', { type: 'image/jpeg' }));
     startTransition(() => action(fd));
   };
 
+  const judul = jenis === 'masuk' ? 'Absen masuk' : 'Absen pulang';
+  const jarak = pos ? (pos.jarakM === Number.POSITIVE_INFINITY ? 'jauh' : `${pos.jarakM.toLocaleString('id-ID')} m`) : '';
+  const [kelas, teks, rinci] =
+    gps.tahap === 'mencari'
+      ? ['wait', 'Mencari lokasi…', '']
+      : gps.tahap === 'error'
+        ? ['out', 'Lokasi gagal dibaca', gps.pesan]
+        : !akurat
+          ? ['warn', 'Kurang akurat', `±${Math.round(pos!.akurasi)} m, harus ±${lokasi.akurasiMaksM} m. Pindah ke tempat terbuka dan tunggu sebentar.`]
+          : diArea
+            ? ['in', 'Di area', `${jarak} dari titik ${lokasi.nama}, akurasi ±${Math.round(pos!.akurasi)} m`]
+            : ['out', 'Di luar area', `${jarak} dari titik ${lokasi.nama}, batas ${lokasi.radiusM} m`];
+  const barisLokasi = (
+    <div className={`lokasi ${kelas}`} aria-live="polite">
+      <Icon name="pin" />
+      <div>
+        <strong>{teks}</strong>
+        {rinci ? <div className="small muted">{rinci}</div> : null}
+      </div>
+    </div>
+  );
+  // Selagi GPS masih mencari, kamera sudah boleh dibuka supaya tidak menunggu dua kali.
+  const bolehBuka = uji || gps.tahap === 'mencari' || (diArea && akurat);
+  const galat = !state.ok && state !== segar ? state.errors[0] : undefined;
+
   return (
-    <div className="stack" style={{ gap: 14 }}>
+    <>
       {!aman ? (
         <div className="alert warn" role="alert">
           Halaman ini dibuka tanpa HTTPS, jadi kamera dan lokasi diblokir browser. Buka alamat aplikasi yang diawali <strong>https://</strong>.
         </div>
       ) : null}
 
-      <div className="card" aria-live="polite">
-        <div className="steps">
-          <span className={`step-n${pos && diArea && akurat ? ' done' : ''}`}>1</span>
-          <div>
-            <strong>Lokasi</strong>
-            <div className="small muted">
-              {gps.tahap === 'mencari'
-                ? 'Mencari posisi GPS…'
-                : gps.tahap === 'error'
-                  ? gps.pesan
-                  : `${pos!.jarakM === Number.POSITIVE_INFINITY ? 'Jauh' : `${pos!.jarakM.toLocaleString('id-ID')} m`} dari titik ${lokasi.nama} · akurasi ±${Math.round(pos!.akurasi)} m`}
-            </div>
-          </div>
-          {gps.tahap === 'ok' ? (
-            !akurat ? (
-              <span className="pill warn">
-                <span className="dot" />
-                Kurang akurat
-              </span>
-            ) : diArea ? (
-              <span className="pill in">
-                <span className="dot" />
-                Di area
-              </span>
-            ) : (
-              <span className="pill out">
-                <span className="dot" />
-                Di luar area
-              </span>
-            )
-          ) : (
-            <span className="pill wait">
-              <span className="dot" />
-              {gps.tahap === 'error' ? 'Gagal' : 'Menunggu'}
-            </span>
-          )}
-        </div>
-        {pos && !diArea ? (
-          <p className="small" style={{ margin: '10px 0 0', color: 'var(--bad)' }}>
-            Absen hanya bisa dalam radius {lokasi.radiusM} m dari {lokasi.nama}.
-          </p>
-        ) : null}
-        {pos && diArea && !akurat ? (
-          <p className="small" style={{ margin: '10px 0 0', color: 'var(--warn)' }}>
-            Akurasi GPS harus ±{lokasi.akurasiMaksM} m atau lebih baik. Pindah ke tempat terbuka dan tunggu beberapa detik.
-          </p>
-        ) : null}
-      </div>
-
       <div className="card">
-        <div className="steps" style={{ marginBottom: 12 }}>
-          <span className={`step-n${foto ? ' done' : ''}`}>2</span>
-          <div>
-            <strong>Selfie</strong>
-            <div className="small muted">Wajah terlihat jelas. Foto hanya bukti kehadiran, dihapus otomatis sesuai masa simpan.</div>
-          </div>
-          <span />
-        </div>
-        <div className="cam">
-          {foto ? (
-            <img src={foto.url} alt="Pratinjau selfie" />
-          ) : kamera === 'menyala' ? (
-            <video ref={videoRef} playsInline muted autoPlay aria-label="Kamera depan" />
-          ) : (
-            <div style={{ padding: 20 }}>
-              <Icon name="camera" className="nav-icon" />
-              <div style={{ marginTop: 6 }}>{kamera === 'error' ? kameraPesan : 'Kamera belum dibuka'}</div>
-            </div>
-          )}
-          {kamera === 'menyala' ? <div className="cam-note">Posisikan wajah di tengah, lalu tekan Ambil foto.</div> : null}
-        </div>
-        <div className="row" style={{ marginTop: 10 }}>
-          {kamera === 'menyala' ? (
-            <button type="button" className="btn primary" onClick={ambilFoto} style={{ flex: 1 }}>
-              <Icon name="camera" className="small-icon" /> Ambil foto
-            </button>
-          ) : (
-            <button type="button" className="btn" onClick={bukaKamera} style={{ flex: 1 }}>
-              <Icon name="camera" className="small-icon" /> {foto ? 'Ulangi selfie' : 'Buka kamera'}
-            </button>
-          )}
-        </div>
+        {children}
+        {barisLokasi}
       </div>
 
-      {state.ok && state.message ? (
-        <div className="alert good" role="status">
-          {state.message}
-        </div>
-      ) : state.errors.length ? (
-        <div className="alert bad" role="alert">
-          {state.errors[0]}
+      {state.ok && state.message && !buka ? (
+        <div className="alert good berhasil" role="status">
+          <span className="cap">
+            <Icon name="cek" />
+          </span>
+          <span>{state.message}</span>
         </div>
       ) : null}
+      {buka ? null : (
+        <button type="button" className={`btn block ${jenis === 'masuk' ? 'primary' : 'sun'}`} disabled={!bolehBuka} onClick={() => bukaKamera()}>
+          <Icon name="camera" /> {judul}
+        </button>
+      )}
 
-      <button type="button" className={`btn block ${jenis === 'masuk' ? 'primary' : 'sun'}`} disabled={!siap} onClick={kirim}>
-        {pending ? 'Mengirim…' : jenis === 'masuk' ? `Absen masuk · ${jamKini}` : `Absen pulang · ${jamKini}`}
-      </button>
-      <p className="small muted" style={{ textAlign: 'center', margin: 0 }}>
-        Jam yang dicatat adalah jam server, bukan jam HP.
-      </p>
-    </div>
+      {buka ? (
+        <div className="cam" role="dialog" aria-modal="true" aria-label={judul}>
+          <div className="cam-atas">
+            <button type="button" onClick={batal} disabled={pending}>
+              Batal
+            </button>
+            {judul}
+            <span />
+          </div>
+          <div className="cam-layar">
+            {foto ? (
+              <img src={foto.url} alt="Pratinjau selfie" />
+            ) : kamera === 'menyala' ? (
+              <>
+                <video ref={videoRef} playsInline muted autoPlay style={{ transform: cermin ? undefined : 'none' }} aria-label={sisi === 'user' ? 'Kamera depan' : 'Kamera belakang'} />
+                <div className="cam-garis" aria-hidden />
+              </>
+            ) : (
+              <p className="cam-pesan" role={kamera === 'error' ? 'alert' : 'status'}>
+                {kamera === 'error' ? kameraPesan : 'Membuka kamera…'}
+              </p>
+            )}
+          </div>
+          <div className="cam-alas">
+            {barisLokasi}
+            {galat ? (
+              <div className="alert bad" role="alert">
+                {galat}
+              </div>
+            ) : null}
+            {foto ? (
+              <div className="stack" style={{ gap: 8 }}>
+                <button type="button" className={`btn block ${jenis === 'masuk' ? 'primary' : 'sun'}`} disabled={!siap} onClick={kirim}>
+                  {pending ? 'Mengirim…' : judul}
+                </button>
+                <button type="button" className="btn" style={{ minHeight: 44 }} disabled={pending} onClick={() => bukaKamera()}>
+                  Ulangi foto
+                </button>
+              </div>
+            ) : kamera === 'error' ? (
+              <button type="button" className="btn primary block" onClick={() => bukaKamera()}>
+                Coba lagi
+              </button>
+            ) : (
+              <div className="cam-tombol">
+                <span />
+                <div>
+                  <button type="button" className="rana" style={{ display: 'block', margin: '0 auto' }} onClick={ambilFoto} disabled={kamera !== 'menyala'} aria-labelledby="rana-teks" />
+                  <div className="rana-teks" id="rana-teks">
+                    Ambil foto
+                  </div>
+                </div>
+                <button type="button" className="tukar" onClick={() => bukaKamera(sisi === 'user' ? 'environment' : 'user')}>
+                  <Icon name="tukar" />
+                  Kamera {sisi === 'user' ? 'belakang' : 'depan'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

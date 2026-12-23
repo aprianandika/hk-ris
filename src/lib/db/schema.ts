@@ -153,4 +153,24 @@ export const MIGRATIONS: ReadonlyArray<{ version: number; statements: string[] }
 ) ${T}`,
     ],
   },
+  {
+    // Login pindah dari NIK/username ke email @hutankertas.id (lihat LOGIN_DOMAIN di types.ts).
+    version: 2,
+    statements: ["UPDATE users SET username = CONCAT(username, '@hutankertas.id') WHERE username NOT LIKE '%@%'"],
+  },
+  {
+    // Foto profil (opsional). Terpisah dari photos supaya tidak ikut terhapus masa simpan selfie.
+    version: 3,
+    statements: [
+      `CREATE TABLE avatars (
+  employee_id INT NOT NULL,
+  id CHAR(32) NOT NULL,
+  data MEDIUMBLOB NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (employee_id),
+  UNIQUE KEY uq_avatars_id (id),
+  CONSTRAINT fk_avatars_employee FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE CASCADE
+) ${T}`,
+    ],
+  },
 ];

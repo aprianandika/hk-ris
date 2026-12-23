@@ -5,17 +5,19 @@
 #   bash /opt/hk-ris/src/deploy/docker/pasang.sh --domain absen.hutankertas.id
 #
 # Aman dijalankan ulang. Urutan: cek prasyarat → env rahasia → build & start container →
-# sertifikat SSL (certbot standalone, pola yang sama dengan situs lain) → situs edge + reload proxy
+# sertifikat SSL (certbot webroot, proxy tidak dihentikan) → situs edge + reload proxy
 # (dengan nginx -t; bila gagal, file HK-RIS ditarik kembali) → cron harian.
 set -euo pipefail
 
 DOMAIN=""
+ADMIN=admin@hutankertas.id
 PROXY=yuka-proxy
 PROXY_NET=yuka-post-backend_default
 EDGE_DIR=/var/www/edge-sites
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
+    --admin) ADMIN="$2"; shift 2 ;;
     --proxy) PROXY="$2"; shift 2 ;;
     --network) PROXY_NET="$2"; shift 2 ;;
     --edge-dir) EDGE_DIR="$2"; shift 2 ;;
@@ -68,7 +70,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
 # HK-RIS produksi — dibuat pasang.sh $(date -Iseconds). RAHASIA: jangan disalin ke chat/repo.
 DB_PASSWORD=$(rand 32)
 DB_ROOT_PASSWORD=$(rand 32)
-ADMIN_LOGIN=adminhr
+ADMIN_LOGIN=$ADMIN
 # Hapus baris ADMIN_PASSWORD setelah login pertama berhasil, lalu jalankan perbarui.sh.
 ADMIN_PASSWORD=$FIRST_ADMIN_PASS
 CRON_TOKEN=$(rand 40)
@@ -94,18 +96,23 @@ say "4/7 Sertifikat SSL $DOMAIN"
 if [[ -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem ]]; then
   echo "Sertifikat sudah ada."
 else
-  warn "Certbot standalone menghentikan '$PROXY' ±10–30 detik (semua situs di server ini sebentar tidak bisa diakses)."
-  warn "Ini cara yang sama dengan perpanjangan sertifikat situs lain di server ini."
-  read -r -p "Lanjut sekarang? [y/N] " jawab
-  [[ "$jawab" =~ ^[yY]$ ]] || die "Dibatalkan. Jalankan ulang skrip ini saat siap (container HK-RIS tetap jalan)."
-  certbot certonly --standalone -d "$DOMAIN" --non-interactive \
-    --pre-hook "docker stop $PROXY || true" --post-hook "docker start $PROXY || true" \
-    || { docker start "$PROXY" >/dev/null 2>&1 || true; die "Certbot gagal. Proxy sudah dinyalakan lagi. Lihat /var/log/letsencrypt/letsencrypt.log"; }
-  for _ in $(seq 1 20); do [[ "$(docker inspect -f '{{.State.Running}}' "$PROXY")" == "true" ]] && break; sleep 1; done
+  # Webroot lewat proxy yang sedang jalan: situs lain di server ini tidak pernah berhenti.
+  mkdir -p "$EDGE_DIR/.acme"
+  sed "s/__DOMAIN__/$DOMAIN/g; /^# HTTPS/,\$d" "$SRC/deploy/docker/edge-site.conf" > "$SITE"
+  chmod 644 "$SITE"
+  if ! docker exec "$PROXY" nginx -t; then
+    mv "$SITE" "$SITE.gagal"
+    die "Konfigurasi ditolak nginx. Proxy TIDAK di-reload, situs lain aman."
+  fi
+  docker exec "$PROXY" nginx -s reload
+  sleep 2
+  certbot certonly --webroot -w "$EDGE_DIR/.acme" -d "$DOMAIN" --non-interactive \
+    --deploy-hook "docker exec $PROXY nginx -s reload" \
+    || die "Certbot gagal; situs lain tidak terganggu. Lihat /var/log/letsencrypt/letsencrypt.log"
 fi
 
 say "5/7 Situs edge + reload proxy"
-if [[ -f "$SITE" ]]; then
+if [[ -f "$SITE" ]] && grep -q "listen 443" "$SITE"; then
   echo "Situs sudah ada — tidak ditimpa: $SITE"
 else
   sed "s/__DOMAIN__/$DOMAIN/g" "$SRC/deploy/docker/edge-site.conf" > "$SITE"
@@ -133,7 +140,7 @@ SHELL=/bin/bash
 30 2 * * * root bash $SRC/deploy/docker/harian.sh >> /var/log/hk-ris-harian.log 2>&1
 CRON
 chmod 644 /etc/cron.d/hk-ris
-grep -q '^pre_hook' "/etc/letsencrypt/renewal/$DOMAIN.conf" 2>/dev/null && echo "Perpanjangan SSL otomatis lewat certbot.timer (hook stop/start proxy tersimpan)."
+echo "Perpanjangan SSL otomatis lewat certbot.timer, tanpa menghentikan proxy."
 
 say "Selesai"
 echo "URL      : https://$DOMAIN"
@@ -142,7 +149,7 @@ echo "Update   : bash $SRC/deploy/docker/perbarui.sh"
 if [[ -n "$FIRST_ADMIN_PASS" ]]; then
   echo
   echo "Login Admin HR pertama (ditampilkan SEKALI, catat sekarang):"
-  echo "  username: adminhr"
+  echo "  email   : $ADMIN"
   echo "  password: $FIRST_ADMIN_PASS"
   echo "Setelah login & ganti password: hapus baris ADMIN_PASSWORD di $ENV_FILE lalu jalankan perbarui.sh."
 fi

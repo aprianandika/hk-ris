@@ -22,7 +22,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
       <PageHead
         crumbs="HR · Data"
         title="Jadwal mingguan"
-        lead="Setiap karyawan mengikuti shift bawaan dan libur mingguannya (atur di menu Karyawan). Ubah sel untuk pengecualian tanggal tertentu — tersimpan otomatis."
+        lead="Setiap karyawan punya libur mingguan (atur di menu Karyawan). Di hari kerja, shift dibaca otomatis dari jam absen. Ubah sel untuk menukar hari libur atau memberi rencana shift; tersimpan otomatis."
         actions={
           <>
             <Link className="btn small" href={`/hr/jadwal?minggu=${addDays(senin, -7)}`}>
@@ -72,7 +72,7 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
                             empId={k.id}
                             tanggal={t}
                             nilai={nilai}
-                            bawaanLabel={bawaan ? `${bawaan.nama} ${bawaan.mulai}` : 'Libur'}
+                            bawaanLabel={!bawaan ? 'Libur' : bawaan === 'bebas' ? 'Masuk' : `${bawaan.nama} ${bawaan.mulai}`}
                             shifts={opsi}
                             label={`Jadwal ${k.nama} ${t}`}
                           />
@@ -89,10 +89,10 @@ export default async function JadwalPage({ searchParams }: { searchParams: Promi
         <p className="legend">
           <span>
             <i style={{ background: 'var(--brand-soft)', border: '1px solid var(--brand)' }} />
-            Pengecualian tanggal
+            Diganti untuk tanggal itu
           </span>
           <span>
-            <i style={{ background: '#f3f1ea' }} />
+            <i style={{ background: '#f4ecdf' }} />
             Libur
           </span>
         </p>

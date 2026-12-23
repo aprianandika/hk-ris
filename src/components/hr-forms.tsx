@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useFormSubmit } from '@/lib/use-form';
 import {
   bersihkanFotoSekarang,
-  buatPengguna,
+  jadikanHr,
   koreksiAbsen,
   simpanIzin,
   simpanKaryawan,
@@ -33,7 +33,7 @@ export function MiniAction({
 }) {
   const { state, onSubmit, pending, ref } = useFormSubmit(action, INITIAL_FORM);
   return (
-    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 6 }}>
+    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 8 }}>
       {Object.entries(fields).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={String(v)} />
       ))}
@@ -65,6 +65,7 @@ export interface ShiftOpsi {
 export interface KaryawanAwal {
   id?: number;
   nik: string;
+  email: string;
   nama: string;
   jabatan: string;
   noHp: string;
@@ -87,12 +88,16 @@ export function KaryawanForm({ awal, shifts, onDone }: { awal: KaryawanAwal; shi
       {awal.id ? <input type="hidden" name="id" value={awal.id} /> : null}
       <div className="form-grid">
         <div className="field">
-          <label htmlFor={`nik-${awal.id ?? 'baru'}`}>NIK karyawan (untuk login)</label>
+          <label htmlFor={`nik-${awal.id ?? 'baru'}`}>NIK karyawan</label>
           <input id={`nik-${awal.id ?? 'baru'}`} name="nik" className="input mono" defaultValue={awal.nik} required readOnly={!baru} placeholder="HK013" />
         </div>
         <div className="field">
           <label htmlFor={`nama-${awal.id ?? 'baru'}`}>Nama lengkap</label>
           <input id={`nama-${awal.id ?? 'baru'}`} name="nama" className="input" defaultValue={awal.nama} required />
+        </div>
+        <div className="field">
+          <label htmlFor={`em-${awal.id ?? 'baru'}`}>Email login</label>
+          <input id={`em-${awal.id ?? 'baru'}`} name="email" className="input" defaultValue={awal.email} required autoCapitalize="none" spellCheck={false} placeholder="nama@hutankertas.id" />
         </div>
         <div className="field">
           <label htmlFor={`jab-${awal.id ?? 'baru'}`}>Jabatan</label>
@@ -107,9 +112,9 @@ export function KaryawanForm({ awal, shifts, onDone }: { awal: KaryawanAwal; shi
           <input id={`tgl-${awal.id ?? 'baru'}`} name="tglMasuk" type="date" className="input" defaultValue={awal.tglMasuk} required />
         </div>
         <div className="field">
-          <label htmlFor={`sh-${awal.id ?? 'baru'}`}>Shift bawaan</label>
+          <label htmlFor={`sh-${awal.id ?? 'baru'}`}>Rencana shift (opsional)</label>
           <select id={`sh-${awal.id ?? 'baru'}`} name="shift" className="input" defaultValue={awal.shiftBawaanId ?? ''}>
-            <option value="">— belum diatur —</option>
+            <option value="">Otomatis (ikut jam absen)</option>
             {shifts
               .filter((s) => s.aktif || s.id === awal.shiftBawaanId)
               .map((s) => (
@@ -142,24 +147,30 @@ export function KaryawanForm({ awal, shifts, onDone }: { awal: KaryawanAwal; shi
   );
 }
 
+/** Form ubah dibuka di jendela sendiri supaya tidak terjepit di sel tabel. */
 export function EditKaryawan({ awal, shifts }: { awal: KaryawanAwal; shifts: ShiftOpsi[] }) {
   const [open, setOpen] = useState(false);
-  if (!open)
-    return (
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+  }, [open]);
+  return (
+    <>
       <button type="button" className="btn small" onClick={() => setOpen(true)}>
         Ubah
       </button>
-    );
-  return (
-    <div className="card" style={{ marginTop: 8 }}>
-      <div className="spread" style={{ marginBottom: 8 }}>
-        <strong>Ubah {awal.nama}</strong>
-        <button type="button" className="btn small" onClick={() => setOpen(false)}>
-          Tutup
-        </button>
-      </div>
-      <KaryawanForm awal={awal} shifts={shifts} />
-    </div>
+      {open ? (
+        <dialog ref={dialog} className="jendela" aria-label={`Ubah ${awal.nama}`} onClose={() => setOpen(false)}>
+          <div className="spread" style={{ marginBottom: 16, flexWrap: 'nowrap' }}>
+            <h2 style={{ margin: 0 }}>Ubah {awal.nama}</h2>
+            <button type="button" className="btn small" onClick={() => dialog.current?.close()}>
+              Tutup
+            </button>
+          </div>
+          <KaryawanForm awal={awal} shifts={shifts} />
+        </dialog>
+      ) : null}
+    </>
   );
 }
 
@@ -169,9 +180,9 @@ export function ShiftForm({ awal }: { awal?: { id: number; nama: string; mulai: 
   const { state, onSubmit, pending, ref } = useFormSubmit(simpanShift, INITIAL_FORM);
   const k = awal?.id ?? 'baru';
   return (
-    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 10 }}>
+    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 12 }}>
       {awal ? <input type="hidden" name="id" value={awal.id} /> : null}
-      <div className="form-grid">
+      <div className="form-grid satu-baris">
         <div className="field">
           <label htmlFor={`sn-${k}`}>Nama</label>
           <input id={`sn-${k}`} name="nama" className="input" defaultValue={awal?.nama} required placeholder="Event malam" />
@@ -196,7 +207,7 @@ export function ShiftForm({ awal }: { awal?: { id: number; nama: string; mulai: 
           </select>
         </div>
         <div>
-          <button className="btn primary" type="submit" disabled={pending}>
+          <button className={`btn${awal ? '' : ' primary'}`} type="submit" disabled={pending}>
             {pending ? 'Menyimpan…' : awal ? 'Simpan' : 'Tambah shift'}
           </button>
         </div>
@@ -235,7 +246,7 @@ export function JadwalCell({
         className={`${v !== 'bawaan' ? 'ex' : ''}${isLibur ? ' off' : ''}`}
         value={v}
         disabled={pending}
-        title={err || (v === 'bawaan' ? 'Mengikuti shift bawaan & libur mingguan' : 'Pengecualian untuk tanggal ini')}
+        title={err || (v === 'bawaan' ? 'Mengikuti rencana shift & libur mingguan' : 'Pengecualian untuk tanggal ini')}
         onChange={(e) => {
           const next = e.target.value;
           const prev = v;
@@ -250,7 +261,8 @@ export function JadwalCell({
           });
         }}
       >
-        <option value="bawaan">{bawaanLabel} (bawaan)</option>
+        <option value="bawaan">{bawaanLabel}</option>
+        <optgroup label="Ganti untuk tanggal ini">
         {shifts
           .filter((s) => s.aktif)
           .map((s) => (
@@ -259,6 +271,7 @@ export function JadwalCell({
             </option>
           ))}
         <option value="libur">Libur</option>
+        </optgroup>
       </select>
       {err ? (
         <div className="small" style={{ color: 'var(--bad)' }}>
@@ -280,7 +293,7 @@ export function KoreksiForm({
 }) {
   const { state, onSubmit, pending, ref } = useFormSubmit(koreksiAbsen, INITIAL_FORM);
   return (
-    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 10 }}>
+    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 12 }}>
       <div className="form-grid">
         <div className="field">
           <label htmlFor="k-emp">Karyawan</label>
@@ -327,7 +340,7 @@ export function KoreksiForm({
 export function IzinForm({ karyawan, hariIni }: { karyawan: Array<{ id: number; nama: string }>; hariIni: string }) {
   const { state, onSubmit, pending, ref } = useFormSubmit(simpanIzin, INITIAL_FORM, { resetOnSuccess: true });
   return (
-    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 10 }}>
+    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 12 }}>
       <div className="form-grid">
         <div className="field">
           <label htmlFor="i-emp">Karyawan</label>
@@ -422,7 +435,7 @@ export function PengaturanForm({ awal }: { awal: { nama: string; lat: string; ln
 export function PurgeButton() {
   const { state, onSubmit, pending, ref } = useFormSubmit(bersihkanFotoSekarang, INITIAL_FORM);
   return (
-    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 6 }}>
+    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 8 }}>
       <div>
         <button className="btn" type="submit" disabled={pending}>
           {pending ? 'Membersihkan…' : 'Hapus foto lewat masa simpan sekarang'}
@@ -433,35 +446,29 @@ export function PurgeButton() {
   );
 }
 
-// ── Pengguna HR / Owner ─────────────────────────────────────────────────────────────────────
+// ── Akun HR ─────────────────────────────────────────────────────────────────────────────────
 
-export function PenggunaForm() {
-  const { state, onSubmit, pending, ref } = useFormSubmit(buatPengguna, INITIAL_FORM, { resetOnSuccess: true });
+export function JadikanHrForm({ karyawan }: { karyawan: Array<{ id: number; email: string; nama: string; jabatan: string }> }) {
+  const { state, onSubmit, pending, ref } = useFormSubmit(jadikanHr, INITIAL_FORM, { resetOnSuccess: true });
   return (
-    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 10 }}>
+    <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 12 }}>
       <div className="form-grid">
         <div className="field">
-          <label htmlFor="u-user">Username</label>
-          <input id="u-user" name="username" className="input" required placeholder="owner.hk" />
-        </div>
-        <div className="field">
-          <label htmlFor="u-name">Nama</label>
-          <input id="u-name" name="name" className="input" required />
-        </div>
-        <div className="field">
-          <label htmlFor="u-title">Jabatan</label>
-          <input id="u-title" name="title" className="input" placeholder="Pemilik" />
-        </div>
-        <div className="field">
-          <label htmlFor="u-role">Peran</label>
-          <select id="u-role" name="role" className="input" defaultValue="owner">
-            <option value="owner">Owner (dashboard saja)</option>
-            <option value="hr">HR (kelola semua)</option>
+          <label htmlFor="u-kar">Karyawan</label>
+          <select id="u-kar" name="karyawanId" className="input" required defaultValue="">
+            <option value="" disabled>
+              Pilih karyawan
+            </option>
+            {karyawan.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.nama} · {k.jabatan} ({k.email})
+              </option>
+            ))}
           </select>
         </div>
         <div>
           <button className="btn primary" type="submit" disabled={pending}>
-            {pending ? 'Membuat…' : 'Buat akun'}
+            {pending ? 'Menyimpan…' : 'Jadikan HR'}
           </button>
         </div>
       </div>

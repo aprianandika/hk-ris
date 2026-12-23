@@ -4,6 +4,7 @@ import { requireKaryawan } from '@/lib/session';
 import { CONSENT_VERSION } from '@/lib/types';
 import { HARI_LIBUR_LABEL } from '@/lib/format';
 import { longDate, wibDate } from '@/lib/hadir/waktu';
+import { Avatar } from '@/components/ui';
 import { Icon } from '@/components/nav-icons';
 import { logout } from '../../actions/session';
 
@@ -15,36 +16,49 @@ export default async function SayaPage() {
   const shift = emp?.shiftBawaanId ? shifts.find((s) => s.id === emp.shiftBawaanId) : undefined;
   return (
     <>
-      <div className="card">
-        <div className="row" style={{ gap: 12 }}>
-          <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+      <header className="kotak m-kepala pendek">
+        <div className="m-orang">
+          <Link href="/saya/foto" className="avatar-ubah" aria-label={emp?.foto ? 'Ganti foto profil' : 'Pasang foto profil'}>
+            <Avatar nama={user.name} foto={emp?.foto} />
+            <Icon name="camera" />
+          </Link>
           <div>
             <strong>{user.name}</strong>
-            <div className="small muted">{user.title}</div>
+            <span className="small kabur">{user.title}</span>
           </div>
         </div>
+      </header>
+      <main className="m-main">
+      <div className="card">
         {emp ? (
-          <dl className="dl small" style={{ marginTop: 14 }}>
+          <dl className="dl" style={{ gap: '12px 16px' }}>
+            <dt>Email login</dt>
+            <dd style={{ overflowWrap: 'anywhere' }}>{emp.email}</dd>
             <dt>NIK</dt>
-            <dd className="mono">{emp.nik}</dd>
+            <dd style={{ overflowWrap: 'anywhere' }}>{emp.nik}</dd>
             <dt>Mulai kerja</dt>
             <dd>{longDate(emp.tglMasuk)}</dd>
-            <dt>Shift bawaan</dt>
-            <dd>{shift ? `${shift.nama} ${shift.mulai}–${shift.selesai}` : 'Belum diatur HR'}</dd>
+            <dt>Shift</dt>
+            <dd>{shift ? `${shift.nama} ${shift.mulai}–${shift.selesai}` : 'Otomatis, ikut jam absen'}</dd>
             <dt>Libur mingguan</dt>
             <dd>{HARI_LIBUR_LABEL(emp.hariLibur)}</dd>
           </dl>
         ) : null}
       </div>
 
-      <div className="card stack" style={{ gap: 10 }}>
-        <Link href="/akun/password" className="row">
-          <Icon name="key" className="small-icon" /> Ganti PIN
-        </Link>
-        <Link href="/privasi" className="row">
-          <Icon name="shield" className="small-icon" /> Pemberitahuan privasi
-        </Link>
-        <div className="small muted">
+      <div className="card">
+        <nav className="daftar" aria-label="Pengaturan akun">
+          <Link href="/saya/foto">
+            <Icon name="camera" /> {emp?.foto ? 'Ganti' : 'Pasang'} foto profil
+          </Link>
+          <Link href="/akun/password">
+            <Icon name="key" /> Ganti {user.role === 'karyawan' ? 'PIN' : 'password'}
+          </Link>
+          <Link href="/privasi">
+            <Icon name="shield" /> Pemberitahuan privasi
+          </Link>
+        </nav>
+        <div className="small muted" style={{ marginTop: 12 }}>
           {setuju ? `Anda menyetujui pemberitahuan privasi pada ${longDate(wibDate(setuju))}.` : null} Untuk menarik persetujuan, meminta salinan atau
           penghapusan foto, hubungi HR.
         </div>
@@ -55,6 +69,7 @@ export default async function SayaPage() {
           <Icon name="logout" className="small-icon" /> Keluar
         </button>
       </form>
+      </main>
     </>
   );
 }

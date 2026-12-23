@@ -12,8 +12,12 @@ KEY=/root/.ssh/hk-ris_deploy
 REF=${1:-origin/main}
 [[ $EUID -eq 0 ]] || { echo "Jalankan sebagai root." >&2; exit 1; }
 
-export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes"
-git -C "$SRC" fetch -q --prune origin
+if [[ -f $KEY ]]; then
+  export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes"
+  git -C "$SRC" fetch -q --prune origin
+else
+  echo "Deploy key $KEY belum ada: memakai commit yang sudah dikirim ke server (git bundle)."
+fi
 prev=$(git -C "$SRC" rev-parse --short HEAD)
 git -C "$SRC" checkout -q --detach "$REF"
 now=$(git -C "$SRC" rev-parse --short HEAD)

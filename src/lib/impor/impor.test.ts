@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { emailLogin, emailLoginProblem } from '../types';
 import { bacaTemplate } from './template';
 import { bacaXlsx, pecahanKeJam, serialKeTanggal } from './xlsx';
 
@@ -15,7 +16,7 @@ describe('xlsx minimal', () => {
 
   it('template kosong: semua sheet terbaca, baris contoh dilewati, shift bawaan ikut', () => {
     const sheets = bacaXlsx(readFileSync(join(ROOT, 'public/template/Template-Data-HK-RIS.xlsx')));
-    expect([...sheets.keys()]).toEqual(['Petunjuk', 'Shift', 'Karyawan', 'Akun HR & Owner', 'Pengaturan']);
+    expect([...sheets.keys()]).toEqual(['Petunjuk', 'Shift', 'Karyawan', 'Akun HR', 'Pengaturan']);
     const r = bacaTemplate(sheets);
     expect(r.masalah).toEqual([]);
     expect(r.karyawan).toEqual([]);
@@ -29,17 +30,32 @@ describe('xlsx minimal', () => {
     const r = bacaTemplate(bacaXlsx(readFileSync(join(__dirname, 'fixtures/terisi.xlsx'))));
     expect(r.shifts.find((s) => s.nama === 'Event malam')).toMatchObject({ mulai: '18:00', selesai: '01:30', toleransiMenit: 15 });
     const [satu, dua, tiga] = r.karyawan;
-    expect(satu).toMatchObject({ nik: 'HK101', tglMasuk: '2027-01-02', shift: 'Pagi', hariLibur: 2, noHp: '081234567890' });
-    expect(dua).toMatchObject({ nik: 'HK102', tglMasuk: '2027-01-05', shift: 'Sore', hariLibur: null, noHp: null });
+    expect(satu).toMatchObject({ nik: 'HK101', email: 'satu@hutankertas.id', tglMasuk: '2027-01-02', shift: 'Pagi', hariLibur: 2, noHp: '081234567890' });
+    expect(dua).toMatchObject({ nik: 'HK102', email: 'dua@hutankertas.id', tglMasuk: '2027-01-05', shift: 'Sore', hariLibur: null, noHp: null });
     expect(tiga).toMatchObject({ nik: 'HK103', hariLibur: 1, shift: 'Event malam' });
     expect(r.akun).toEqual([
-      { baris: 3, nama: 'Pemilik Uji', username: 'owner.uji', peran: 'owner', jabatan: 'Owner' },
-      { baris: 4, nama: 'HR Uji', username: 'hr.uji', peran: 'hr', jabatan: 'Staf HR' },
+      { baris: 3, nik: 'HK101' },
     ]);
     expect(r.pengaturan).toMatchObject({ kontakData: 'Sari (HR) · 0812-0000-0000', radiusM: 300 });
-    // Baris 6 (HK 104) salah di empat tempat.
-    expect(r.masalah.filter((m) => m.startsWith('Karyawan baris 6'))).toHaveLength(4);
+    // Baris 6 (HK 104) salah di lima tempat.
+    expect(r.masalah.filter((m) => m.startsWith('Karyawan baris 6'))).toHaveLength(5);
     expect(r.masalah.every((m) => m.startsWith('Karyawan baris 6'))).toBe(true);
+  });
+
+  it('sheet akun format lama (ada Owner) ditolak, NIK HR dobel ditolak', () => {
+    const lama = bacaTemplate(new Map([['Karyawan', []], ['Akun HR & Owner', [['Nama'], ['CONTOH'], ['Pemilik', 'owner.hk', 'Owner', '']]]]));
+    expect(lama.masalah).toHaveLength(1);
+    expect(lama.masalah[0]).toMatch(/format lama/);
+    const dobel = bacaTemplate(new Map([['Karyawan', []], ['Akun HR', [['NIK'], ['CONTOH-01'], ['hk1'], ['HK1']]]]));
+    expect(dobel.akun[0]).toEqual({ baris: 3, nik: 'HK1' });
+    expect(dobel.masalah).toHaveLength(1);
+  });
+
+  it('email login: domain ditambahkan otomatis, domain lain ditolak', () => {
+    expect(emailLogin(' Dina ')).toBe('dina@hutankertas.id');
+    expect(emailLogin('Dina@HutanKertas.id')).toBe('dina@hutankertas.id');
+    expect(emailLoginProblem('dina@hutankertas.id')).toBeUndefined();
+    for (const x of ['dina@gmail.com', '@hutankertas.id', 'di na@hutankertas.id', 'a@b@hutankertas.id', '']) expect(emailLoginProblem(x)).toBeDefined();
   });
 
   it('file lain ditolak dengan pesan jelas', () => {

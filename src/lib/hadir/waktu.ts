@@ -104,8 +104,8 @@ export function shortDate(date: string): string {
 
 /** 135 → "2 j 15 m" */
 export function durasi(menit: number): string {
-  if (menit <= 0) return '0 m';
+  if (menit <= 0) return '0 mnt';
   const j = Math.floor(menit / 60);
   const m = menit % 60;
-  return j > 0 ? `${j} j${m ? ` ${m} m` : ''}` : `${m} m`;
+  return j > 0 ? `${j} j${m ? ` ${m} mnt` : ''}` : `${m} mnt`;
 }

@@ -1,6 +1,6 @@
 // Rekap kehadiran: status harian (dashboard HR/Owner) dan rekap bulanan per karyawan. Murni.
 
-import { mulaiShift, type Shift } from './aturan';
+import { mulaiShift, type JadwalHari, type Shift } from './aturan';
 
 export type JenisIzin = 'izin' | 'sakit' | 'cuti';
 export const JENIS_IZIN: readonly JenisIzin[] = ['izin', 'sakit', 'cuti'];
@@ -11,7 +11,7 @@ export interface BarisAbsen {
   masuk: Date | null;
   pulang: Date | null;
   statusMasuk: 'tepat' | 'telat' | 'libur' | null;
-  statusPulang: 'tepat' | 'cepat' | 'libur' | null;
+  statusPulang: 'tepat' | 'cepat' | 'libur' | 'long' | null;
   telatMenit: number;
   cepatMenit: number;
 }
@@ -32,7 +32,7 @@ export interface KaryawanRekap {
 export type StatusHarian =
   | 'hadir' // sudah masuk, tepat waktu
   | 'telat' // sudah masuk, telat
-  | 'masuk_libur' // masuk pada hari libur
+  | 'masuk_libur' // masuk pada hari libur = lembur
   | 'izin'
   | 'sakit'
   | 'cuti'
@@ -43,7 +43,7 @@ export type StatusHarian =
 export const STATUS_HARIAN_LABEL: Record<StatusHarian, string> = {
   hadir: 'Hadir',
   telat: 'Telat',
-  masuk_libur: 'Masuk (hari libur)',
+  masuk_libur: 'Lembur',
   izin: 'Izin',
   sakit: 'Sakit',
   cuti: 'Cuti',
@@ -52,15 +52,17 @@ export const STATUS_HARIAN_LABEL: Record<StatusHarian, string> = {
   belum_absen: 'Belum absen',
 };
 
-export function statusHarian(tanggal: string, shift: Shift | null, absen: BarisAbsen | undefined, izin: BarisIzin | undefined, saat: Date): StatusHarian {
+/** Jadwal 'bebas' baru dianggap belum absen setelah shift terakhir hari itu mulai (+ toleransi). */
+export function statusHarian(tanggal: string, jadwal: JadwalHari, absen: BarisAbsen | undefined, izin: BarisIzin | undefined, saat: Date, shifts: readonly Shift[] = []): StatusHarian {
   if (absen?.masuk) {
     if (absen.statusMasuk === 'libur') return 'masuk_libur';
     return absen.statusMasuk === 'telat' ? 'telat' : 'hadir';
   }
   if (izin) return izin.jenis;
-  if (!shift) return 'libur';
-  const batas = mulaiShift(tanggal, shift).getTime() + shift.toleransiMenit * 60_000;
-  return saat.getTime() > batas ? 'belum_absen' : 'belum_mulai';
+  if (!jadwal) return 'libur';
+  const acuan = jadwal === 'bebas' ? shifts.filter((s) => s.aktif) : [jadwal];
+  const batas = Math.max(...acuan.map((s) => mulaiShift(tanggal, s).getTime() + s.toleransiMenit * 60_000));
+  return acuan.length && saat.getTime() > batas ? 'belum_absen' : 'belum_mulai';
 }
 
 // ── Rekap bulanan ───────────────────────────────────────────────────────────────────────────
@@ -76,7 +78,11 @@ export interface Rekap {
   pulangCepatMenit: number;
   /** Masuk tapi tidak absen pulang (hanya hari yang sudah lewat). */
   tanpaPulang: number;
+  /** Lembur: hari libur tetap masuk. */
   masukLibur: number;
+  lemburMenit: number;
+  /** Shift pertama yang diteruskan ke shift berikutnya. */
+  longShift: number;
   izin: number;
   sakit: number;
   cuti: number;
@@ -100,7 +106,7 @@ export interface InputRekap {
   tanggal: readonly string[];
   hariIni: string;
   karyawan: readonly KaryawanRekap[];
-  shiftUntuk: (karyawanId: number, tanggal: string) => Shift | null;
+  shiftUntuk: (karyawanId: number, tanggal: string) => JadwalHari;
   absen: readonly BarisAbsen[];
   izin: readonly BarisIzin[];
 }
@@ -116,6 +122,8 @@ export function rekapKosong(): Rekap {
     pulangCepatMenit: 0,
     tanpaPulang: 0,
     masukLibur: 0,
+    lemburMenit: 0,
+    longShift: 0,
     izin: 0,
     sakit: 0,
     cuti: 0,
@@ -151,8 +159,10 @@ export function rekapBulanan(input: InputRekap): { perKaryawan: Map<number, Reka
         hari.terjadwal++;
       }
       if (a?.masuk) {
-        if (a.pulang) r.menitKerja += Math.max(0, Math.round((a.pulang.getTime() - a.masuk.getTime()) / 60_000));
+        const menit = a.pulang ? Math.max(0, Math.round((a.pulang.getTime() - a.masuk.getTime()) / 60_000)) : 0;
+        if (a.pulang) r.menitKerja += menit;
         else if (lewat) r.tanpaPulang++;
+        if (a.statusPulang === 'long') r.longShift++;
         if (a.statusPulang === 'cepat') {
           r.pulangCepat++;
           r.pulangCepatMenit += a.cepatMenit;
@@ -165,7 +175,10 @@ export function rekapBulanan(input: InputRekap): { perKaryawan: Map<number, Reka
             r.telatMenit += a.telatMenit;
             hari.telat++;
           } else r.tepat++;
-        } else r.masukLibur++;
+        } else {
+          r.masukLibur++;
+          r.lemburMenit += menit;
+        }
       } else if (i) {
         r[i.jenis]++;
         if (shift) {

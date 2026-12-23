@@ -59,12 +59,12 @@ export function RadiusDiagram({ point, test }: { point: LocationPoint; test?: Di
   const barPx = bar * pxPerM;
 
   const caption = [
-    `${point.name || 'Titik absen'}: radius ${formatMeters(radius)}.`,
     test
-      ? `Titik uji berjarak ${formatMeters(test.distanceM)}${test.pointName && test.pointName !== point.name ? ` dari titik terdekat ${test.pointName}` : ''}, ${test.within ? 'di dalam radius' : 'di luar radius'}.${marker?.clipped ? ' Titik uji berada di luar bingkai; penanda ditempel di tepi searah lokasinya.' : ''}`
-      : 'Belum ada titik uji.',
-    `Skala garis bawah: ${formatMeters(bar)}. Utara di atas.`,
-  ].join(' ');
+      ? `${formatMeters(test.distanceM)} dari titik${test.pointName && test.pointName !== point.name ? ` terdekat ${test.pointName}` : ''}, ${test.within ? 'di dalam' : 'di luar'} radius ${formatMeters(radius)}${marker?.clipped ? '. Lokasi absen berada di luar bingkai; penanda ditempel di tepi searah lokasinya.' : ''}`
+      : `Radius ${formatMeters(radius)} dari ${point.name || 'titik absen'}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <figure className="rd">

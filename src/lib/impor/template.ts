@@ -2,10 +2,11 @@
 // menyentuh database. Semua masalah dikumpulkan per sheet/baris supaya HR bisa memperbaiki sekaligus.
 
 import { RADIUS_MAX_M, RADIUS_MIN_M } from '../hadir/aturan';
+import { emailLogin, emailLoginProblem } from '../types';
 import { isHHMM, isIsoDate } from '../hadir/waktu';
 import { pecahanKeJam, serialKeTanggal, type Sel } from './xlsx';
 
-export const SHEET = { shift: 'Shift', karyawan: 'Karyawan', akun: 'Akun HR & Owner', pengaturan: 'Pengaturan' } as const;
+export const SHEET = { shift: 'Shift', karyawan: 'Karyawan', akun: 'Akun HR', pengaturan: 'Pengaturan' } as const;
 
 export interface ShiftImpor {
   baris: number;
@@ -18,6 +19,7 @@ export interface ShiftImpor {
 export interface KaryawanImpor {
   baris: number;
   nik: string;
+  email: string;
   nama: string;
   jabatan: string;
   noHp: string | null;
@@ -29,10 +31,8 @@ export interface KaryawanImpor {
 
 export interface AkunImpor {
   baris: number;
-  nama: string;
-  username: string;
-  peran: 'hr' | 'owner';
-  jabatan: string;
+  /** NIK karyawan (di sheet Karyawan atau sudah ada di aplikasi) yang diberi akses HR. */
+  nik: string;
 }
 
 export interface PengaturanImpor {
@@ -117,7 +117,7 @@ export function bacaTemplate(sheets: Map<string, Sel[][]>): HasilBaca {
 
   // Karyawan
   const karyawan: KaryawanImpor[] = [];
-  for (const { no, row } of barisData(sheets.get(SHEET.karyawan), 7)) {
+  for (const { no, row } of barisData(sheets.get(SHEET.karyawan), 8)) {
     const nik = teks(row[0]).toUpperCase();
     const nama = teks(row[1]);
     const jabatan = teks(row[2]);
@@ -125,6 +125,10 @@ export function bacaTemplate(sheets: Map<string, Sel[][]>): HasilBaca {
     const tgl = tanggal(row[4]);
     const shift = teks(row[5]) || null;
     const liburRaw = teks(row[6]).toLowerCase();
+    const email = emailLogin(teks(row[7]));
+    const emailSalah = email === '' ? 'email login wajib diisi (kolom H)' : emailLoginProblem(email);
+    if (emailSalah) err(SHEET.karyawan, no, emailSalah);
+    else if (karyawan.some((k) => k.email === email)) err(SHEET.karyawan, no, `email ${email} dobel di file`);
     if (!/^[A-Z0-9._-]{3,32}$/.test(nik)) err(SHEET.karyawan, no, `NIK "${teks(row[0])}" tidak valid (3–32 huruf/angka/titik/minus, tanpa spasi)`);
     if (nama.length < 2 || nama.length > 120) err(SHEET.karyawan, no, 'nama wajib diisi');
     if (jabatan.length < 2 || jabatan.length > 80) err(SHEET.karyawan, no, 'jabatan wajib diisi');
@@ -136,20 +140,19 @@ export function bacaTemplate(sheets: Map<string, Sel[][]>): HasilBaca {
       else hariLibur = HARI[liburRaw] ?? null;
     }
     if (karyawan.some((k) => k.nik === nik)) err(SHEET.karyawan, no, `NIK ${nik} dobel di file`);
-    karyawan.push({ baris: no, nik, nama, jabatan, noHp, tglMasuk: tgl ?? '', shift, hariLibur });
+    karyawan.push({ baris: no, nik, email, nama, jabatan, noHp, tglMasuk: tgl ?? '', shift, hariLibur });
   }
 
-  // Akun HR & Owner
+  // Akun HR: karyawan yang juga memegang panel HR
   const akun: AkunImpor[] = [];
-  for (const { no, row } of barisData(sheets.get(SHEET.akun), 4)) {
-    const nama = teks(row[0]);
-    const username = teks(row[1]).toLowerCase();
-    const peranRaw = teks(row[2]).toLowerCase();
-    if (nama.length < 2) err(SHEET.akun, no, 'nama wajib diisi');
-    if (!/^[a-z0-9._-]{3,64}$/.test(username)) err(SHEET.akun, no, `username "${teks(row[1])}" tidak valid (huruf kecil/angka/titik/minus, 3–64)`);
-    if (peranRaw !== 'hr' && peranRaw !== 'owner') err(SHEET.akun, no, 'peran harus HR atau Owner');
-    if (akun.some((a) => a.username === username)) err(SHEET.akun, no, `username ${username} dobel`);
-    akun.push({ baris: no, nama, username, peran: peranRaw === 'owner' ? 'owner' : 'hr', jabatan: teks(row[3]) || (peranRaw === 'owner' ? 'Owner' : 'HR') });
+  if (barisData(sheets.get('Akun HR & Owner'), 4).length > 0) {
+    masalah.push('Sheet "Akun HR & Owner" adalah format lama (akun Owner tidak dipakai lagi). Unduh template terbaru dan isi sheet "Akun HR" dengan NIK karyawan.');
+  }
+  for (const { no, row } of barisData(sheets.get(SHEET.akun), 1)) {
+    const nik = teks(row[0]).toUpperCase();
+    if (!/^[A-Z0-9._-]{3,32}$/.test(nik)) err(SHEET.akun, no, 'NIK karyawan wajib diisi (sama dengan di sheet Karyawan)');
+    if (akun.some((a) => a.nik === nik)) err(SHEET.akun, no, `NIK ${nik} dobel`);
+    akun.push({ baris: no, nik });
   }
 
   // Pengaturan (kolom A = label, B = nilai)

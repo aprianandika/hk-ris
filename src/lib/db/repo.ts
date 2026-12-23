@@ -30,6 +30,7 @@ const KEYS = {
   retensi: 'foto.retensi_hari',
   kontak: 'privasi.kontak',
   purge: 'foto.purge_terakhir',
+  uji: 'uji.lokasi_sampai',
 } as const;
 
 async function settingsMap(q?: Q): Promise<Map<string, string>> {
@@ -66,6 +67,19 @@ export async function savePengaturan(p: Pengaturan, q?: Q): Promise<void> {
   await setSetting(KEYS.akurasi, String(p.lokasi.akurasiMaksM), q);
   await setSetting(KEYS.retensi, String(p.retensiFotoHari), q);
   await setSetting(KEYS.kontak, p.kontakData, q);
+}
+
+/** Lama mode uji lokasi; mati sendiri supaya tidak tertinggal menyala saat dipakai karyawan. */
+export const UJI_LOKASI_JAM = 2;
+
+/** Batas waktu mode uji (absen tanpa cek lokasi), atau undefined bila mati/kedaluwarsa. */
+export async function ujiLokasiSampai(saat: Date, q?: Q): Promise<Date | undefined> {
+  const t = Number((await settingsMap(q)).get(KEYS.uji) ?? 0);
+  return t > saat.getTime() ? new Date(t) : undefined;
+}
+
+export async function setUjiLokasi(sampai: Date | null): Promise<void> {
+  await setSetting(KEYS.uji, String(sampai?.getTime() ?? 0));
 }
 
 export async function lastPurgeDate(): Promise<string | undefined> {
@@ -116,6 +130,12 @@ export interface Karyawan extends JadwalKaryawan {
   aktif: boolean;
   /** Akun login: harus ganti PIN sementara. */
   pinSementara: boolean;
+  /** Email login (kosong bila tanpa akun). */
+  email: string;
+  /** true = akunnya berperan HR (password, bukan PIN). */
+  hr: boolean;
+  /** Id foto profil (/api/profil/<id>), null bila belum dipasang. */
+  foto: string | null;
 }
 
 function toKaryawan(r: RowDataPacket): Karyawan {
@@ -131,10 +151,13 @@ function toKaryawan(r: RowDataPacket): Karyawan {
     hariLibur: r.off_day === null ? null : Number(r.off_day),
     aktif: Number(r.active) === 1,
     pinSementara: Number(r.must_change_password ?? 0) === 1,
+    email: r.user_login ? String(r.user_login) : '',
+    hr: r.user_role === 'hr',
+    foto: r.avatar_id ? String(r.avatar_id) : null,
   };
 }
 
-const EMP_SELECT = 'SELECT e.*, u.must_change_password FROM employees e LEFT JOIN users u ON u.id = e.user_id';
+const EMP_SELECT = 'SELECT e.*, u.must_change_password, u.role AS user_role, u.username AS user_login, a.id AS avatar_id FROM employees e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN avatars a ON a.employee_id = e.id';
 
 export async function listKaryawan(opts: { termasukNonaktif?: boolean } = {}, q?: Q): Promise<Karyawan[]> {
   const [rows] = await db(q).query<RowDataPacket[]>(`${EMP_SELECT} ${opts.termasukNonaktif ? '' : 'WHERE e.active = 1'} ORDER BY e.active DESC, e.name`);
@@ -233,7 +256,8 @@ export interface Absen extends BarisAbsen {
   pulangAkurasiM: number | null;
   pulangJarakM: number | null;
   pulangFoto: string | null;
-  sumber: 'app' | 'manual';
+  /** uji = absen lewat mode uji tanpa cek lokasi. */
+  sumber: 'app' | 'manual' | 'uji';
   dikoreksiOleh: number | null;
   alasanKoreksi: string | null;
 }
@@ -266,7 +290,7 @@ function toAbsen(r: RowDataPacket): Absen {
     pulangAkurasiM: n(r.out_acc_m),
     pulangJarakM: n(r.out_dist_m),
     pulangFoto: r.out_photo ?? null,
-    sumber: r.source === 'manual' ? 'manual' : 'app',
+    sumber: r.source === 'manual' || r.source === 'uji' ? r.source : 'app',
     dikoreksiOleh: n(r.corrected_by),
     alasanKoreksi: r.corrected_reason ?? null,
   };
@@ -300,11 +324,13 @@ export async function absenTerbuka(empId: number, sejak: Date, q?: Q): Promise<A
 }
 
 export interface CatatPosisi {
-  latE6: number;
-  lngE6: number;
-  akurasiM: number;
-  jarakM: number;
+  latE6: number | null;
+  lngE6: number | null;
+  akurasiM: number | null;
+  jarakM: number | null;
   fotoId: string;
+  /** Lokasi tidak lolos/tidak ada, diterima karena mode uji. */
+  uji: boolean;
 }
 
 export interface SnapshotShift {
@@ -327,7 +353,7 @@ export async function insertMasuk(
   const [res] = await db(q).query<ResultSetHeader>(
     `INSERT INTO attendance (employee_id, work_date, shift_id, shift_name, shift_start, shift_end, shift_tolerance,
        in_at, in_lat_e6, in_lng_e6, in_acc_m, in_dist_m, in_photo, in_status, late_min, source)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'app')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       empId,
       tanggal,
@@ -344,6 +370,7 @@ export async function insertMasuk(
       pos.fotoId,
       status.status,
       status.telatMenit,
+      pos.uji ? 'uji' : 'app',
     ],
   );
   return res.insertId;
@@ -351,9 +378,9 @@ export async function insertMasuk(
 
 export async function updatePulang(id: number, saat: Date, pos: CatatPosisi, status: { status: StatusPulang; cepatMenit: number }, q?: Q): Promise<boolean> {
   const [res] = await db(q).query<ResultSetHeader>(
-    `UPDATE attendance SET out_at = ?, out_lat_e6 = ?, out_lng_e6 = ?, out_acc_m = ?, out_dist_m = ?, out_photo = ?, out_status = ?, early_min = ?
+    `UPDATE attendance SET out_at = ?, out_lat_e6 = ?, out_lng_e6 = ?, out_acc_m = ?, out_dist_m = ?, out_photo = ?, out_status = ?, early_min = ?, source = IF(?, 'uji', source)
      WHERE id = ? AND out_at IS NULL`,
-    [sqlTime(saat), pos.latE6, pos.lngE6, pos.akurasiM, pos.jarakM, pos.fotoId, status.status, status.cepatMenit, id],
+    [sqlTime(saat), pos.latE6, pos.lngE6, pos.akurasiM, pos.jarakM, pos.fotoId, status.status, status.cepatMenit, pos.uji ? 1 : 0, id],
   );
   return res.affectedRows === 1;
 }
@@ -466,6 +493,19 @@ export async function statistikFoto(q?: Q): Promise<{ jumlah: number; bytes: num
   const [rows] = await db(q).query<RowDataPacket[]>('SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS b, MIN(created_at) AS t FROM photos');
   const r = rows[0]!;
   return { jumlah: Number(r.n), bytes: Number(r.b), tertua: parseSqlTime(r.t) ?? null };
+}
+
+export async function simpanFotoProfil(empId: number, data: Buffer, q?: Q): Promise<void> {
+  await db(q).query('REPLACE INTO avatars (employee_id, id, data, updated_at) VALUES (?, ?, ?, ?)', [empId, randomBytes(16).toString('hex'), data, sqlTime(new Date())]);
+}
+
+export async function hapusFotoProfil(empId: number, q?: Q): Promise<void> {
+  await db(q).query('DELETE FROM avatars WHERE employee_id = ?', [empId]);
+}
+
+export async function ambilFotoProfil(id: string, q?: Q): Promise<{ karyawanId: number; data: Buffer } | undefined> {
+  const [rows] = await db(q).query<RowDataPacket[]>('SELECT employee_id, data FROM avatars WHERE id = ?', [id]);
+  return rows[0] ? { karyawanId: Number(rows[0].employee_id), data: rows[0].data as Buffer } : undefined;
 }
 
 // ── Persetujuan & audit ─────────────────────────────────────────────────────────────────────

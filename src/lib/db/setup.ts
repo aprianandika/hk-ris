@@ -36,7 +36,7 @@ export function ensureDb(): Promise<void> {
 }
 
 /**
- * Data demo (karyawan fiktif, akun hr/owner) hanya untuk pengembangan. Di produksi (NODE_ENV=production)
+ * Data demo (karyawan fiktif, akun hr) hanya untuk pengembangan. Di produksi (NODE_ENV=production)
  * diabaikan walau SEED_DEMO=on, kecuali sengaja dibuka dengan DEMO_DI_PRODUKSI=ya (mis. server uji).
  */
 export function demoAktif(): boolean {
@@ -86,7 +86,7 @@ async function bootstrapUsers(): Promise<void> {
     const ada = await userByUsername(login);
     if (ada && ada.role !== 'admin') {
       await pool().query("UPDATE users SET role = 'admin' WHERE id = ?", [ada.id]);
-      console.log(`[HK-RIS] Akun "${login}" dijadikan Admin HR (superadmin).`);
+      console.log(`[HK-RIS] Akun "${login}" dijadikan Superadmin.`);
     }
   }
   const password = process.env.ADMIN_PASSWORD ?? '';
@@ -94,8 +94,8 @@ async function bootstrapUsers(): Promise<void> {
     const problem = passwordProblem(password);
     if (problem) console.error(`[HK-RIS] ADMIN_PASSWORD ditolak: ${problem}`);
     else if (!(await userByUsername(login))) {
-      await createUser({ username: login, name: 'Admin HR', title: 'Admin HR', role: 'admin' }, password, true);
-      console.log(`[HK-RIS] Akun Admin HR "${login}" dibuat; ganti password saat login pertama.`);
+      await createUser({ username: login, name: 'Superadmin', title: 'Superadmin', role: 'admin' }, password, true);
+      console.log(`[HK-RIS] Akun Superadmin "${login}" dibuat; ganti password saat login pertama.`);
     }
   }
   const demoPassword = process.env.DEMO_PASSWORD ?? '';
@@ -105,11 +105,7 @@ async function bootstrapUsers(): Promise<void> {
       await createUser({ username: 'hr', name: 'Sari Wulandari', title: 'Staf HR', role: 'hr' }, demoPassword, false);
       made++;
     }
-    if (!(await userByUsername('owner'))) {
-      await createUser({ username: 'owner', name: 'Pemilik Hutan Kertas', title: 'Owner', role: 'owner' }, demoPassword, false);
-      made++;
-    }
-    if (made > 0) console.log(`[HK-RIS] ${made} akun demo dibuat (hr, owner).`);
+    if (made > 0) console.log(`[HK-RIS] ${made} akun demo dibuat (hr).`);
   }
 }
 
@@ -144,7 +140,7 @@ async function seedDemo(): Promise<void> {
       const jadwal = { id: empId, shiftBawaanId: shift?.id ?? null, hariLibur: 2 };
       for (let t = d.tglMasuk > dari ? d.tglMasuk : dari; t < hariIni; t = addDays(t, 1)) {
         const s = shiftEfektif(jadwal, t, undefined, shiftMap);
-        if (!s) continue;
+        if (!s || s === 'bebas') continue;
         const roll = rng();
         if (roll < d.alpa) continue;
         if (roll < d.alpa + 0.04) {

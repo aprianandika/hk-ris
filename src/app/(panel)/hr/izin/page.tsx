@@ -25,9 +25,9 @@ export default async function IzinPage() {
           <IzinForm karyawan={karyawan.filter((k) => k.aktif).map((k) => ({ id: k.id, nama: k.nama }))} hariIni={hariIni} />
         </div>
         <div className="card">
-          <h2>60 hari terakhir & mendatang</h2>
+          <h2>60 hari terakhir dan mendatang</h2>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table tumpuk">
               <thead>
                 <tr>
                   <th>Tanggal</th>
@@ -40,15 +40,15 @@ export default async function IzinPage() {
               <tbody>
                 {izin.map((i) => (
                   <tr key={i.id}>
-                    <td className="nowrap small">
+                    <td className="nowrap small t-info">
                       {HARI_PENDEK[weekday(i.tanggal)]}, {shortDate(i.tanggal)} {i.tanggal.slice(0, 4)}
                     </td>
-                    <td>{nama.get(i.karyawanId) ?? `#${i.karyawanId}`}</td>
-                    <td>
-                      <Badge tone="info">{i.jenis}</Badge>
+                    <td className="t-nama">{nama.get(i.karyawanId) ?? `#${i.karyawanId}`}</td>
+                    <td className="t-status">
+                      <Badge tone="info">{i.jenis[0]!.toUpperCase() + i.jenis.slice(1)}</Badge>
                     </td>
-                    <td className="small muted">{i.catatan ?? '–'}</td>
-                    <td className="right">
+                    <td className="small muted t-info">{i.catatan ?? ''}</td>
+                    <td className="right t-aksi">
                       <MiniAction action={hapusIzin} fields={{ id: i.id }} label="Hapus" tone="danger" confirm="Hapus catatan ini?" />
                     </td>
                   </tr>

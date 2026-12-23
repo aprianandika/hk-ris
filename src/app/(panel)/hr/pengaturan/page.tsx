@@ -1,16 +1,17 @@
 import Link from 'next/link';
-import { getPengaturan, statistikFoto } from '@/lib/db/repo';
-import { requirePermission } from '@/lib/session';
-import { PengaturanForm, PurgeButton } from '@/components/hr-forms';
+import { getPengaturan, statistikFoto, UJI_LOKASI_JAM, ujiLokasiSampai } from '@/lib/db/repo';
+import { ubahUjiLokasi } from '@/app/actions/hr';
+import { can, requirePermission } from '@/lib/session';
+import { MiniAction, PengaturanForm, PurgeButton } from '@/components/hr-forms';
 import { RadiusDiagram } from '@/components/radius-diagram';
-import { PageHead } from '@/components/ui';
-import { longDate, wibDate } from '@/lib/hadir/waktu';
+import { Badge, PageHead } from '@/components/ui';
+import { longDate, now, wibDate, wibTime } from '@/lib/hadir/waktu';
 
 export const metadata = { title: 'Lokasi & privasi' };
 
 export default async function PengaturanPage() {
-  await requirePermission('hr.lihat');
-  const [p, foto] = await Promise.all([getPengaturan(), statistikFoto()]);
+  const superadmin = can(await requirePermission('hr.lihat'), 'pengguna.kelola');
+  const [p, foto, uji] = await Promise.all([getPengaturan(), statistikFoto(), ujiLokasiSampai(now())]);
   const lat = (p.lokasi.latE6 / 1e6).toFixed(6);
   const lng = (p.lokasi.lngE6 / 1e6).toFixed(6);
   return (
@@ -33,6 +34,28 @@ export default async function PengaturanPage() {
             <h2>Area absen</h2>
             <RadiusDiagram point={{ name: p.lokasi.nama, latE6: p.lokasi.latE6, lngE6: p.lokasi.lngE6, radiusM: p.lokasi.radiusM }} />
           </div>
+          {superadmin || uji ? (
+            <div className="card">
+              <div className="spread">
+                <h2>Mode uji lokasi</h2>
+                {uji ? <Badge tone="warn">Menyala s.d. {wibTime(uji)}</Badge> : <Badge>Mati</Badge>}
+              </div>
+              <p className="small muted">
+                Absen diterima dari mana saja, juga tanpa GPS. Berlaku untuk <strong>semua akun</strong>, mati sendiri setelah {UJI_LOKASI_JAM} jam, dan absennya
+                ditandai &ldquo;Uji&rdquo;. Selfie tetap wajib.
+              </p>
+              {superadmin ? (
+                <MiniAction
+                  key={uji ? 'nyala' : 'mati'}
+                  action={ubahUjiLokasi}
+                  fields={{ nyala: uji ? '0' : '1' }}
+                  label={uji ? 'Matikan mode uji' : 'Nyalakan mode uji'}
+                  tone={uji ? 'primary' : 'danger'}
+                  confirm={uji ? undefined : `Lewati cek lokasi untuk semua akun selama ${UJI_LOKASI_JAM} jam?`}
+                />
+              ) : null}
+            </div>
+          ) : null}
           <div className="card">
             <h2>Foto selfie tersimpan</h2>
             <dl className="dl small" style={{ marginBottom: 12 }}>
@@ -50,8 +73,8 @@ export default async function PengaturanPage() {
               <dd>{p.retensiFotoHari} hari, lalu dihapus otomatis</dd>
             </dl>
             <PurgeButton />
-            <p className="small muted" style={{ marginTop: 10 }}>
-              Pemberitahuan yang dilihat karyawan: <Link href="/privasi">/privasi</Link>. Teksnya draf — minta HR/penasihat hukum perusahaan meninjau
+            <p className="small muted" style={{ marginTop: 12 }}>
+              Pemberitahuan yang dilihat karyawan: <Link href="/privasi">/privasi</Link>. Teksnya masih draf. Minta HR/penasihat hukum perusahaan meninjau
               sebelum dipakai resmi.
             </p>
           </div>

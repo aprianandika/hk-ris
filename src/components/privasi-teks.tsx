@@ -15,7 +15,7 @@ export function PrivasiTeks({ p }: { p: Pengaturan }) {
       <h2>Data yang diambil</h2>
       <ul>
         <li>
-          <strong>Lokasi GPS</strong> — <em>hanya pada saat Anda menekan tombol absen masuk/pulang</em>. Aplikasi tidak melacak posisi Anda
+          <strong>Lokasi GPS</strong>, <em>hanya pada saat Anda menekan tombol absen masuk/pulang</em>. Aplikasi tidak melacak posisi Anda
           di luar momen itu, tidak berjalan di latar belakang, dan tidak merekam rute.
         </li>
         <li>
@@ -24,6 +24,9 @@ export function PrivasiTeks({ p }: { p: Pengaturan }) {
         </li>
         <li>
           <strong>Jam masuk dan pulang</strong> menurut jam server, serta identitas kepegawaian (NIK karyawan, nama, jabatan, jadwal shift).
+        </li>
+        <li>
+          <strong>Foto profil</strong>, hanya bila Anda memasangnya sendiri. Tidak wajib dan tidak dipakai untuk memeriksa absen.
         </li>
       </ul>
       <h2>Tujuan</h2>
@@ -34,13 +37,15 @@ export function PrivasiTeks({ p }: { p: Pengaturan }) {
       </p>
       <h2>Siapa yang bisa melihat</h2>
       <ul>
-        <li>HR: jam, status, lokasi saat absen, dan foto selfie — untuk memeriksa dan mengoreksi absensi. Setiap kali HR membuka foto, tercatat di log audit.</li>
+        <li>HR: jam, status, lokasi saat absen, dan foto selfie, untuk memeriksa dan mengoreksi absensi. Setiap kali HR membuka foto, tercatat di log audit.</li>
+        <li>Foto profil: Anda sendiri dan HR.</li>
         <li>Owner: ringkasan kehadiran (jam dan status) saja, tanpa foto dan tanpa koordinat.</li>
         <li>Anda sendiri: riwayat absensi Anda di menu Riwayat.</li>
       </ul>
       <h2>Berapa lama disimpan</h2>
       <p>
-        Foto selfie dihapus otomatis setelah <strong>{p.retensiFotoHari} hari</strong>. Jam dan status kehadiran disimpan selama masa kerja
+        Foto selfie dihapus otomatis setelah <strong>{p.retensiFotoHari} hari</strong>. Foto profil disimpan sampai Anda menghapusnya di menu Saya
+        atau akun Anda dinonaktifkan. Jam dan status kehadiran disimpan selama masa kerja
         untuk keperluan penggajian dan administrasi kepegawaian.
       </p>
       <h2>Hak Anda</h2>

@@ -4,17 +4,19 @@ import { notFound } from 'next/navigation';
 import { can, requireUser } from '@/lib/session';
 import type { User } from '@/lib/db/auth';
 import { ROLE_LABEL } from '@/lib/types';
-import { initials } from '@/lib/format';
 import { SIDEBAR_COOKIE } from '@/lib/sidebar';
 import { AppShell, type NavGroup } from '@/components/sidebar';
+import { Avatar } from '@/components/ui';
+import { karyawanByUser } from '@/lib/db/repo';
 import { Icon } from '@/components/nav-icons';
 import { logout } from '../actions/session';
 
 export const dynamic = 'force-dynamic';
 
 function navFor(user: User): NavGroup[] {
-  if (can(user, 'owner.lihat')) return [{ label: 'Owner', items: [{ href: '/owner', label: 'Dashboard', icon: 'chart' }] }];
   const groups: NavGroup[] = [
+    // HR juga karyawan: absen & riwayatnya sendiri memakai layar yang sama dengan karyawan lain.
+    ...(can(user, 'absen') ? [{ label: 'Saya', items: [{ href: '/absen', label: 'Absen saya', icon: 'pin' as const }] }] : []),
     {
       label: 'Kehadiran',
       items: [
@@ -36,8 +38,8 @@ function navFor(user: User): NavGroup[] {
       label: 'Pengaturan',
       items: [
         { href: '/hr/pengaturan', label: 'Lokasi & privasi', icon: 'sliders' },
-        // Hanya Admin HR (superadmin) yang bisa membuat & mengelola akun HR/Owner.
-        ...(can(user, 'pengguna.kelola') ? [{ href: '/hr/pengguna', label: 'Akun HR & Owner', icon: 'key' as const }] : []),
+        // Hanya Superadmin yang bisa menambah & mencabut akun HR.
+        ...(can(user, 'pengguna.kelola') ? [{ href: '/hr/pengguna', label: 'Akun HR', icon: 'key' as const }] : []),
         { href: '/hr/audit', label: 'Log audit', icon: 'shield' },
       ],
     },
@@ -48,6 +50,7 @@ function navFor(user: User): NavGroup[] {
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   if (user.role === 'karyawan') notFound();
+  const foto = can(user, 'absen') ? (await karyawanByUser(user.id))?.foto : null;
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === 'collapsed';
   return (
     <AppShell
@@ -64,7 +67,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       foot={
         <>
           <div className="foot-user" title={`${user.name} · ${user.title}`}>
-            <span className="avatar foot-avatar">{initials(user.name)}</span>
+            <Avatar nama={user.name} foto={foto} className="foot-avatar" />
             <span className="foot-text">
               <strong>{user.name}</strong>
               {ROLE_LABEL[user.role]}

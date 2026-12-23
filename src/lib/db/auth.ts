@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { RowDataPacket } from 'mysql2/promise';
-import { ROLES, type Role } from '@/lib/types';
+import { emailLogin, ROLES, type Role } from '@/lib/types';
 import { parseSqlTime, pool, sqlTime } from './pool';
 
 // Password di-hash dengan scrypt bawaan Node (tanpa paket tambahan). Sesi = token acak di cookie;
@@ -78,11 +78,7 @@ export function temporaryPassword(): string {
 }
 
 export function normalizeUsername(username: string): string {
-  return username.trim().toLowerCase();
-}
-
-export function usernameProblem(username: string): string | undefined {
-  return /^[a-z0-9._-]{3,64}$/.test(username) ? undefined : 'Username 3–64 karakter: huruf, angka, titik, minus, atau garis bawah';
+  return emailLogin(username);
 }
 
 export interface User {
@@ -139,6 +135,11 @@ export async function createUser(input: { username: string; name: string; title:
 
 export async function updateUser(id: number, input: { name: string; title: string; role: Role }): Promise<void> {
   await pool().query('UPDATE users SET name = ?, title = ?, role = ? WHERE id = ?', [input.name, input.title, input.role, id]);
+}
+
+/** Ganti email login + peran sekaligus (menjadikan HR / mengembalikan ke karyawan biasa). */
+export async function setLoginPeran(id: number, username: string, role: Role): Promise<void> {
+  await pool().query('UPDATE users SET username = ?, role = ? WHERE id = ?', [normalizeUsername(username), role, id]);
 }
 
 /** Ganti password; sesi lain milik pengguna itu diakhiri. */

@@ -10,19 +10,23 @@ export function LoginForm() {
   const { state, onSubmit, pending, ref } = useFormSubmit(passwordLogin, INITIAL);
   return (
     <form ref={ref} onSubmit={onSubmit} className="stack" style={{ gap: 12 }}>
-      <div className="field">
-        <label htmlFor="username">NIK karyawan / username</label>
-        <input id="username" name="username" className="input" autoComplete="username" autoCapitalize="characters" required autoFocus />
+      {/* placeholder=" " membuat label naik begitu kolom terisi (lihat .kolom). */}
+      <div className="kolom">
+        <input id="username" name="username" inputMode="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder=" " required />
+        <label htmlFor="username">Email</label>
       </div>
-      <div className="field">
-        <label htmlFor="password">PIN / password</label>
-        <input id="password" name="password" type="password" className="input" autoComplete="current-password" required />
-        <span className="small muted">Karyawan: PIN 6 angka dari HR. HR &amp; Owner: password.</span>
+      <div className="kolom">
+        <input id="password" name="password" type="password" autoComplete="current-password" placeholder=" " required />
+        <label htmlFor="password">PIN atau password</label>
       </div>
       <Errors errors={state.errors} />
-      <button className="btn primary block" type="submit" disabled={pending}>
+      <button className="btn sun" type="submit" disabled={pending}>
         {pending ? 'Memeriksa…' : 'Masuk'}
       </button>
+      <details className="lupa">
+        <summary>Lupa PIN atau password?</summary>
+        <p>Minta HR meresetnya. Karyawan masuk dengan PIN 6 angka, HR dengan password.</p>
+      </details>
     </form>
   );
 }

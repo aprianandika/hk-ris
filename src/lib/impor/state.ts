@@ -2,7 +2,7 @@
 
 export interface Kredensial {
   nama: string;
-  peran: 'Karyawan' | 'HR' | 'Owner';
+  peran: 'Karyawan' | 'HR';
   login: string;
   /** PIN/password sementara — hanya ditampilkan sekali, tidak disimpan dalam bentuk asli. */
   rahasia: string;

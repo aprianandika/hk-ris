@@ -43,7 +43,7 @@ Tidak perlu impor SQL. Tabel dibuat otomatis saat aplikasi pertama kali jalan.
 | `DB_HOST` | `127.0.0.1` (bukan `localhost`) |
 | `DB_PORT` | `3306` |
 | `DB_NAME` / `DB_USER` / `DB_PASSWORD` | dari langkah 1 |
-| `ADMIN_LOGIN` | username Admin HR pertama, mis. `adminhr` |
+| `ADMIN_LOGIN` | email Superadmin pertama, mis. `admin@hutankertas.id` |
 | `ADMIN_PASSWORD` | password sementara kuat (min. 8, huruf + angka). Wajib diganti saat login pertama. |
 | `NEXT_TELEMETRY_DISABLED` | `1` |
 | `CRON_TOKEN` | *(opsional)* string acak ≥16 karakter, untuk langkah 7 |
@@ -81,7 +81,7 @@ Buka menu **Lokasi & privasi**:
 2. Isi sheet-sheet berikut:
    - **Shift**: jam kerja asli.
    - **Karyawan**: NIK internal (bukan NIK KTP), nama, jabatan, mulai kerja, shift bawaan, dan libur mingguan (kosong = Selasa).
-   - **Akun HR & Owner**: orang yang memakai panel HR dan dashboard Owner.
+   - **Akun HR**: NIK karyawan yang diberi akses HR + username loginnya.
    - **Pengaturan**: kontak penanggung jawab data.
 3. Unggah file di halaman yang sama.
    - Seluruh file diperiksa dulu. Kalau ada kesalahan, tidak ada yang tersimpan dan daftar baris yang salah ditampilkan.

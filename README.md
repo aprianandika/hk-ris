@@ -4,10 +4,10 @@ Absensi karyawan Hutan Kertas (Kutamekar, Ciampel, Karawang) dari HP, dengan tig
 
 | Peran | Masuk dengan | Bisa apa |
 |---|---|---|
-| **Karyawan** | NIK + PIN 6 angka | Absen masuk/pulang **hanya di dalam radius** Hutan Kertas + selfie; lihat riwayat sendiri |
-| **Admin HR** (superadmin) | username + password (akun dari `ADMIN_LOGIN`) | Semua yang bisa HR **+ satu-satunya yang bisa membuat & mengelola akun HR dan Owner** (menu Akun HR & Owner, sheet Akun di impor) |
-| **HR** | username + password | Kelola karyawan (buat/reset PIN), shift, jadwal, izin/sakit/cuti; lihat data absensi + foto + jarak; koreksi; laporan bulanan (CSV/cetak); pengaturan lokasi & privasi; log audit. Tidak bisa membuat akun HR/Owner (menu itu 404). |
-| **Owner** | username + password | Dashboard baca-saja: siapa hadir/telat/belum hari ini, rekap bulanan per karyawan. **Tanpa foto dan koordinat.** |
+| **Karyawan** | email + PIN 6 angka | Absen masuk/pulang **hanya di dalam radius** Hutan Kertas + selfie; lihat riwayat sendiri |
+| **Superadmin** | email + password (akun dari `ADMIN_LOGIN`) | Semua yang bisa HR **+ satu-satunya yang bisa menambah & mencabut akun HR** (menu Akun HR, sheet Akun HR di impor). Tidak absen. |
+| **HR** | email + password | Karyawan yang aksesnya dinaikkan: **absen sendiri** + kelola karyawan (buat/reset PIN), shift, jadwal, izin/sakit/cuti; lihat data absensi + foto + jarak; koreksi; laporan bulanan (CSV/cetak); pengaturan lokasi & privasi; log audit. Tidak bisa membuat akun HR/Owner (menu itu 404). |
+| ~~Owner~~ | — | Tidak dipakai sejak 2026-12-22 (login ditolak). Monitoring absensi + penjualan POS untuk owner direncanakan sebagai aplikasi terpisah. |
 
 Stack: Next.js 16.4.6 (satu aplikasi) + MySQL/MariaDB (`mysql2`), TypeScript. Pola sama dengan JTW Karir Kantor; geofence & CSV disalin dari FisioKu. Tanpa dependensi tambahan: kamera, GPS, dan kompres foto memakai API browser.
 
@@ -19,11 +19,11 @@ Stack: Next.js 16.4.6 (satu aplikasi) + MySQL/MariaDB (`mysql2`), TypeScript. Po
 4. **Server memeriksa ulang semuanya** sebelum absen dicatat:
    - lokasi dan akurasi;
    - foto harus JPEG dengan ukuran wajar;
-   - absen masuk hanya dibuka 2 jam sebelum shift sampai shift selesai;
+   - shift dibaca dari jam absen: 1 jam sebelum sampai 1 jam sesudah jam mulai = shift itu; di luar itu shift yang sedang berjalan (telat);
    - masuk dan pulang masing-masing sekali per hari.
 
    Jam yang dicatat selalu jam server.
-5. Status dihitung dari shift: tepat waktu atau telat (lewat toleransi), pulang cepat, tidak absen pulang, atau masuk di hari libur.
+5. Status dihitung dari shift: tepat waktu atau telat (lewat toleransi), pulang cepat, tidak absen pulang, long shift, atau lembur (masuk di hari libur).
 
 **Batasan jujur.** Browser tidak bisa mendeteksi aplikasi *fake GPS*. Mitigasinya: selfie, cek akurasi, jam server, dan review HR. Kalau perlu lebih ketat, jalurnya aplikasi Android native.
 
@@ -47,7 +47,7 @@ node scripts/launch.mjs <file-env.json> node_modules/next/dist/bin/next dev . --
 
 - Saat server start, migrasi dan seed berjalan otomatis (`src/lib/db/setup.ts`):
   - shift bawaan Pagi 09–17 dan Sore 14–22, toleransi 10 menit;
-  - akun **Admin HR (superadmin)** dari `ADMIN_LOGIN` — akun yang sudah ada dengan username itu otomatis dijadikan admin;
+  - akun **Superadmin** dari `ADMIN_LOGIN` — akun yang sudah ada dengan username itu otomatis dijadikan admin;
   - kalau `SEED_DEMO=on`: 12 karyawan fiktif + absensi sejak bulan lalu.
 - Status database bisa dicek di `/healthz` saat memakai `server.cjs`.
 
@@ -65,7 +65,7 @@ E2E memakai kamera palsu Chrome dan override GPS. Alurnya:
 3. Uji tolak: klien nakal mengirim koordinat 500 m, akurasi ±300 m, dan absen masuk ganda. Ketiganya ditolak server.
 4. Absen di dalam area diterima (telat dihitung), lalu absen pulang.
 5. HR membuka foto, dan aksesnya tercatat di audit.
-6. Owner, karyawan lain, dan tamu ditolak membuka foto.
+6. Karyawan lain dan tamu ditolak membuka foto.
 7. Total CSV cocok dengan laporan.
 
 Screenshot hasil E2E tersimpan di `.tmp/flows/`. Ikon PWA dibuat ulang dengan `node scripts/make-icons.mjs` dari `public/brand/hk-logo-white.svg`.
@@ -80,7 +80,7 @@ Jalur lain (tidak dipakai untuk server itu):
 
 Keduanya memakai domain Hutan Kertas + SSL, login admin pertama, lalu impor data asli.
 
-Data asli (shift, karyawan, akun HR/Owner, kontak data) diisi lewat **template Excel**. Unduh dari menu Karyawan → Impor, atau dari `public/template/Template-Data-HK-RIS.xlsx`, yang dibuat ulang dengan `python scripts/make-template.py`.
+Data asli (shift, karyawan, akun HR, kontak data) diisi lewat **template Excel**. Unduh dari menu Karyawan → Impor, atau dari `public/template/Template-Data-HK-RIS.xlsx`, yang dibuat ulang dengan `python scripts/make-template.py`.
 
 Saat impor:
 - Seluruh file diperiksa dulu. Kalau ada kesalahan, tidak ada yang tersimpan.
@@ -95,7 +95,7 @@ Data demo tidak pernah masuk ke produksi: `SEED_DEMO` diabaikan saat `NODE_ENV=p
 src/lib/hadir/     aturan.ts (geofence, shift, status) · rekap.ts · waktu.ts (WIB) · geo.ts · data.ts · demo.ts
 src/lib/db/        schema.ts (migrasi) · setup.ts (seed) · repo.ts · auth.ts (scrypt, sesi, PIN) · pool.ts
 src/app/(karyawan) /absen /riwayat /saya        — mobile-first
-src/app/(panel)    /hr/* (HR) · /owner (Owner)
+src/app/(panel)    /hr/* (HR) · /owner (ditutup)
 src/app/api        foto/[id] (terproteksi) · cron/purge
 public/brand       logo resmi Hutan Kertas 2026 (disalin, tidak diubah)
 ```

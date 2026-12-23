@@ -19,7 +19,7 @@ export function SidebarNav({ groups, onNavigate }: { groups: NavGroup[]; onNavig
     .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
     .sort((a, b) => b.length - a.length)[0];
   return (
-    <nav aria-label="Menu utama" className="stack" style={{ gap: 14 }}>
+    <nav aria-label="Menu utama" className="stack" style={{ gap: 24 }}>
       {groups.map((g) => (
         <div key={g.label} className="nav-group">
           <div className="nav-label">{g.label}</div>

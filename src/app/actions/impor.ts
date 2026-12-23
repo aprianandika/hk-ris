@@ -1,7 +1,7 @@
 'use server';
 
-// Impor Template-Data-HK-RIS.xlsx: shift, pengaturan, akun HR/Owner, karyawan. Validasi dulu
-// seluruh file; bila ada satu masalah, tidak ada yang ditulis. Data yang sudah ada (NIK/username/
+// Impor Template-Data-HK-RIS.xlsx: shift, pengaturan, karyawan, akun HR. Validasi dulu
+// seluruh file; bila ada satu masalah, tidak ada yang ditulis. Data yang sudah ada (NIK/
 // nama shift sama) tidak diduplikasi, sehingga file yang sama aman diunggah ulang.
 
 import { revalidatePath } from 'next/cache';
@@ -34,9 +34,9 @@ export async function imporData(_prev: ImporState, form: FormData): Promise<Impo
     return gagal(`File tidak bisa dibaca: ${err instanceof Error ? err.message : String(err)}`);
   }
   const masalah = [...hasil.masalah];
-  // Akun HR/Owner hanya boleh dibuat Admin HR (superadmin) — juga lewat impor.
+  // Akun HR hanya boleh dibuat Superadmin — juga lewat impor.
   if (hasil.akun.length > 0 && !can(user, 'pengguna.kelola')) {
-    masalah.push(`Sheet "Akun HR & Owner" berisi ${hasil.akun.length} baris, padahal hanya Admin HR yang boleh membuat akun HR/Owner. Kosongkan sheet itu, atau minta Admin HR yang mengunggah.`);
+    masalah.push(`Sheet "Akun HR" berisi ${hasil.akun.length} baris, padahal hanya Superadmin yang boleh membuat akun HR. Kosongkan sheet itu, atau minta Superadmin yang mengunggah.`);
   }
 
   // Cocokkan nama shift karyawan dengan shift di file atau yang sudah ada di aplikasi.
@@ -44,14 +44,20 @@ export async function imporData(_prev: ImporState, form: FormData): Promise<Impo
   const namaShift = new Set([...adaShift.map((s) => s.nama.toLowerCase()), ...hasil.shifts.map((s) => s.nama.toLowerCase())]);
   for (const k of hasil.karyawan) if (k.shift && !namaShift.has(k.shift.toLowerCase())) masalah.push(`Karyawan baris ${k.baris}: shift "${k.shift}" tidak ada di sheet Shift`);
 
-  // Username karyawan = NIK; jangan bentrok dengan akun HR/Owner (di file maupun di aplikasi).
+  // Email login karyawan baru harus belum dipakai akun lain.
   const adaKaryawan = await repo.listKaryawan({ termasukNonaktif: true });
   const nikAda = new Set(adaKaryawan.map((k) => k.nik));
   for (const k of hasil.karyawan) {
     if (nikAda.has(k.nik)) continue;
-    const u = await auth.userByUsername(k.nik);
-    if (u) masalah.push(`Karyawan baris ${k.baris}: NIK ${k.nik} bentrok dengan akun login lain`);
-    if (hasil.akun.some((a) => a.username === k.nik.toLowerCase())) masalah.push(`Karyawan baris ${k.baris}: NIK ${k.nik} sama dengan username di sheet Akun`);
+    if (k.email && (await auth.userByUsername(k.email))) masalah.push(`Karyawan baris ${k.baris}: email ${k.email} sudah dipakai akun lain`);
+  }
+  // Akun HR menempel ke karyawan: NIK harus dikenal.
+  const kByNik = new Map(adaKaryawan.map((k) => [k.nik, k]));
+  const akunBaruList = hasil.akun.filter((a) => !kByNik.get(a.nik)?.hr);
+  for (const a of akunBaruList) {
+    const k = kByNik.get(a.nik);
+    if (!k && !hasil.karyawan.some((x) => x.nik === a.nik)) masalah.push(`Akun HR baris ${a.baris}: NIK ${a.nik} tidak ada di sheet Karyawan maupun di aplikasi`);
+    if (k && (!k.aktif || !k.userId)) masalah.push(`Akun HR baris ${a.baris}: karyawan ${a.nik} nonaktif atau tanpa akun login`);
   }
   if (masalah.length) return gagal(`Belum ada data yang disimpan. Perbaiki ${masalah.length} masalah berikut lalu unggah ulang:`, ...masalah.slice(0, 40), ...(masalah.length > 40 ? [`…dan ${masalah.length - 40} lainnya`] : []));
 
@@ -94,24 +100,16 @@ export async function imporData(_prev: ImporState, form: FormData): Promise<Impo
   } else ringkasan.push('Pengaturan: tidak ada perubahan.');
   if (!P.kontakData && p.kontakData === 'HR Hutan Kertas') ringkasan.push('Perhatian: kontak penanggung jawab data masih nilai bawaan. Isi di sheet Pengaturan atau menu Lokasi & privasi.');
 
-  // 3. Akun HR & Owner
+  // 3. Karyawan (yang ada di sheet Akun HR langsung dibuat sebagai HR: password, bukan PIN)
+  const nikHr = new Set(akunBaruList.map((a) => a.nik));
   let akunBaru = 0;
-  for (const a of hasil.akun) {
-    if (await auth.userByUsername(a.username)) continue;
-    const pw = auth.temporaryPassword();
-    await auth.createUser({ username: a.username, name: a.nama, title: a.jabatan, role: a.peran }, pw, true);
-    kredensial.push({ nama: a.nama, peran: a.peran === 'hr' ? 'HR' : 'Owner', login: a.username, rahasia: pw });
-    akunBaru++;
-  }
-  ringkasan.push(`Akun HR/Owner: ${akunBaru} dibuat, ${hasil.akun.length - akunBaru} sudah ada (dilewati).`);
-
-  // 4. Karyawan
   let karyawanBaru = 0;
   const { pool } = await import('@/lib/db/pool');
   for (const k of hasil.karyawan) {
     if (nikAda.has(k.nik)) continue;
-    const pin = auth.temporaryPin();
-    const userId = await auth.createUser({ username: k.nik, name: k.nama, title: k.jabatan, role: 'karyawan' }, pin, true);
+    const hr = nikHr.has(k.nik);
+    const rahasia = hr ? auth.temporaryPassword() : auth.temporaryPin();
+    const userId = await auth.createUser({ username: k.email, name: k.nama, title: k.jabatan, role: hr ? 'hr' : 'karyawan' }, rahasia, true);
     try {
       await repo.insertKaryawan(
         { nik: k.nik, nama: k.nama, jabatan: k.jabatan, noHp: k.noHp, tglMasuk: k.tglMasuk, shiftBawaanId: k.shift ? (shiftId.get(k.shift.toLowerCase()) ?? null) : null, hariLibur: k.hariLibur },
@@ -121,10 +119,23 @@ export async function imporData(_prev: ImporState, form: FormData): Promise<Impo
       await pool().query('DELETE FROM users WHERE id = ?', [userId]);
       throw err;
     }
-    kredensial.push({ nama: k.nama, peran: 'Karyawan', login: k.nik, rahasia: pin });
+    kredensial.push({ nama: k.nama, peran: hr ? 'HR' : 'Karyawan', login: k.email, rahasia });
+    if (hr) akunBaru++;
     karyawanBaru++;
   }
   ringkasan.push(`Karyawan: ${karyawanBaru} ditambahkan, ${hasil.karyawan.length - karyawanBaru} sudah ada (dilewati, data lama tidak diubah).`);
+
+  // 4. Karyawan lama yang diberi akses HR
+  for (const a of akunBaruList) {
+    const k = kByNik.get(a.nik);
+    if (!k?.userId) continue;
+    const pw = auth.temporaryPassword();
+    await auth.setLoginPeran(k.userId, k.email, 'hr');
+    await auth.setPassword(k.userId, pw, true);
+    kredensial.push({ nama: k.nama, peran: 'HR', login: k.email, rahasia: pw });
+    akunBaru++;
+  }
+  if (hasil.akun.length) ringkasan.push(`Akun HR: ${akunBaru} dibuat, ${hasil.akun.length - akunBaru} sudah ada (dilewati).`);
 
   await repo.audit(user.id, 'impor.data', f.name.slice(0, 100), `shift +${shiftBaru}/~${shiftUbah}, akun +${akunBaru}, karyawan +${karyawanBaru}`);
   revalidatePath('/hr/karyawan');

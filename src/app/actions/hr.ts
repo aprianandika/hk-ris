@@ -1,13 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { RADIUS_MAX_M, RADIUS_MIN_M, shiftEfektif, statusMasuk, statusPulang, toE6 } from '@/lib/hadir/aturan';
+import { RADIUS_MAX_M, RADIUS_MIN_M, deteksiShift, rencanaShift, shiftEfektif, shiftLanjutan, statusMasuk, statusPulang, toE6 } from '@/lib/hadir/aturan';
 import type { SnapshotShift } from '@/lib/db/repo';
 import { bersihkanFoto } from '@/lib/hadir/data';
 import { JENIS_IZIN, type JenisIzin } from '@/lib/hadir/rekap';
-import { addDays, hhmmToMinutes, isHHMM, isIsoDate, now, wibDate, wibToUtc } from '@/lib/hadir/waktu';
+import { addDays, hhmmToMinutes, isHHMM, isIsoDate, now, wibDate, wibTime, wibToUtc } from '@/lib/hadir/waktu';
 import { actor, done, fail, int, isState, optDate, str, type FormState } from '@/lib/forms';
-import type { Role } from '@/lib/types';
+import { can } from '@/lib/session';
+import { emailLogin, emailLoginProblem } from '@/lib/types';
 
 const NIK_RE = /^[A-Za-z0-9._-]{3,32}$/;
 
@@ -41,22 +42,32 @@ export async function simpanKaryawan(_prev: FormState, form: FormData): Promise<
   const auth = await import('@/lib/db/auth');
   const id = int(form, 'id');
   const { input, errors } = bacaKaryawan(form);
+  const email = emailLogin(str(form, 'email'));
+  const emailSalah = emailLoginProblem(email);
+  if (emailSalah) errors.push(emailSalah);
   if (errors.length) return fail(...errors);
+  const pemakai = await auth.userByUsername(email);
 
   if (Number.isFinite(id)) {
     const lama = await repo.getKaryawan(id);
     if (!lama) return fail('Karyawan tidak ditemukan');
-    // NIK = username login; tidak diubah setelah dibuat.
+    if (pemakai && pemakai.id !== lama.userId) return fail(`Email ${email} sudah dipakai`);
+    if (lama.userId && email !== lama.email) {
+      if (lama.hr && !can(user, 'pengguna.kelola')) return fail('Email akun HR hanya bisa diubah Superadmin');
+      await auth.setLoginPeran(lama.userId, email, lama.hr ? 'hr' : 'karyawan');
+    }
+    // NIK = kunci data karyawan; tidak diubah setelah dibuat.
     await repo.updateKaryawan(id, { ...input, nik: lama.nik });
-    if (lama.userId) await auth.updateUser(lama.userId, { name: input.nama, title: input.jabatan, role: 'karyawan' });
+    if (lama.userId) await auth.updateUser(lama.userId, { name: input.nama, title: input.jabatan, role: lama.hr ? 'hr' : 'karyawan' });
     await repo.audit(user.id, 'karyawan.ubah', `${lama.nik} ${input.nama}`);
     revalidatePath('/hr/karyawan');
     return done('Data karyawan disimpan.');
   }
 
-  if ((await repo.nikDipakai(input.nik)) || (await auth.userByUsername(input.nik))) return fail(`NIK ${input.nik} sudah dipakai`);
+  if (await repo.nikDipakai(input.nik)) return fail(`NIK ${input.nik} sudah dipakai`);
+  if (pemakai) return fail(`Email ${email} sudah dipakai`);
   const pin = auth.temporaryPin();
-  const userId = await auth.createUser({ username: input.nik, name: input.nama, title: input.jabatan, role: 'karyawan' }, pin, true);
+  const userId = await auth.createUser({ username: email, name: input.nama, title: input.jabatan, role: 'karyawan' }, pin, true);
   try {
     const empId = await repo.insertKaryawan(input, userId);
     await repo.audit(user.id, 'karyawan.tambah', `${input.nik} ${input.nama}`);
@@ -65,7 +76,7 @@ export async function simpanKaryawan(_prev: FormState, form: FormData): Promise<
       ok: true,
       errors: [],
       message: `Karyawan ${input.nama} ditambahkan (id ${empId}).`,
-      temporary: { username: input.nik, password: pin },
+      temporary: { username: email, password: pin },
     };
   } catch (err) {
     const { pool } = await import('@/lib/db/pool');
@@ -81,9 +92,11 @@ export async function setAktifKaryawan(_prev: FormState, form: FormData): Promis
   const auth = await import('@/lib/db/auth');
   const k = await repo.getKaryawan(int(form, 'id'));
   if (!k) return fail('Karyawan tidak ditemukan');
+  if (k.hr && !can(user, 'pengguna.kelola')) return fail('Akun HR hanya bisa diaktifkan/dinonaktifkan Superadmin');
   const aktif = str(form, 'aktif') === '1';
   await repo.setKaryawanAktif(k.id, aktif);
   if (k.userId) await auth.setActive(k.userId, aktif);
+  if (!aktif) await repo.hapusFotoProfil(k.id);
   await repo.audit(user.id, aktif ? 'karyawan.aktifkan' : 'karyawan.nonaktifkan', `${k.nik} ${k.nama}`);
   revalidatePath('/hr/karyawan');
   return done(aktif ? 'Karyawan diaktifkan kembali.' : 'Karyawan dinonaktifkan; akun loginnya dikunci.');
@@ -96,11 +109,12 @@ export async function resetPin(_prev: FormState, form: FormData): Promise<FormSt
   const auth = await import('@/lib/db/auth');
   const k = await repo.getKaryawan(int(form, 'id'));
   if (!k?.userId) return fail('Karyawan tidak punya akun login');
+  if (k.hr) return fail('Akun HR memakai password; reset oleh Superadmin di menu Akun HR');
   const pin = auth.temporaryPin();
   await auth.setPassword(k.userId, pin, true);
   await repo.audit(user.id, 'karyawan.reset_pin', `${k.nik} ${k.nama}`);
   revalidatePath('/hr/karyawan');
-  return { ok: true, errors: [], message: `PIN ${k.nama} direset.`, temporary: { username: k.nik, password: pin } };
+  return { ok: true, errors: [], message: `PIN ${k.nama} direset.`, temporary: { username: k.email, password: pin } };
 }
 
 // ── Shift ───────────────────────────────────────────────────────────────────────────────────
@@ -176,19 +190,23 @@ export async function koreksiAbsen(_prev: FormState, form: FormData): Promise<Fo
   if (!k) return fail('Karyawan tidak ditemukan');
 
   const lama = await repo.absenHari(empId, tanggal);
-  // Shift yang dipakai menilai: snapshot di catatan lama (bila ada), atau jadwal efektif tanggal itu.
+  const masuk = masukRaw ? wibToUtc(tanggal, masukRaw) : null;
+  const shifts = await repo.listShifts();
+  // Shift yang dipakai menilai: snapshot catatan lama bila jam masuk tetap; selain itu dibaca lagi dari jam masuk.
   let shift: SnapshotShift | null;
-  if (lama?.shiftMulai && lama.shiftSelesai) {
+  if (lama?.shiftMulai && lama.shiftSelesai && (!masuk || (lama.masuk && wibTime(lama.masuk) === masukRaw))) {
     shift = { id: lama.shiftId, nama: lama.shiftNama ?? '', mulai: lama.shiftMulai, selesai: lama.shiftSelesai, toleransiMenit: lama.shiftToleransi ?? 0 };
   } else {
-    const [shifts, ex] = await Promise.all([repo.listShifts(), repo.pengecualianAntara(tanggal, tanggal)]);
-    shift = shiftEfektif(k, tanggal, ex.get(empId), new Map(shifts.map((s) => [s.id, s])));
+    const ex = await repo.pengecualianAntara(tanggal, tanggal);
+    const jadwal = shiftEfektif(k, tanggal, ex.get(empId), new Map(shifts.map((s) => [s.id, s])));
+    const d = jadwal && masuk ? deteksiShift(tanggal, shifts, masuk, rencanaShift(jadwal)) : null;
+    if (d && !d.ok && d.alasan === 'lewat') return fail('Jam masuk tidak cocok dengan shift mana pun');
+    shift = d ? ('shift' in d ? d.shift : null) : rencanaShift(jadwal);
   }
-  const masuk = masukRaw ? wibToUtc(tanggal, masukRaw) : null;
   let pulang = pulangRaw ? wibToUtc(tanggal, pulangRaw) : null;
   if (masuk && pulang && hhmmToMinutes(pulangRaw) <= hhmmToMinutes(masukRaw)) pulang = wibToUtc(addDays(tanggal, 1), pulangRaw);
   const sm = masuk ? statusMasuk(tanggal, shift, masuk) : null;
-  const sp = pulang ? statusPulang(tanggal, shift, pulang) : null;
+  const sp = pulang ? statusPulang(tanggal, shift, pulang, shift && shiftLanjutan(tanggal, shift, shifts)) : null;
   await repo.simpanKoreksi({
     empId,
     tanggal,
@@ -272,6 +290,19 @@ export async function simpanPengaturan(_prev: FormState, form: FormData): Promis
   return done('Pengaturan disimpan.');
 }
 
+/** Mode uji: absen diterima tanpa cek lokasi selama beberapa jam. Hanya Superadmin. */
+export async function ubahUjiLokasi(_prev: FormState, form: FormData): Promise<FormState> {
+  const user = await actor('pengguna.kelola');
+  if (isState(user)) return user;
+  const repo = await import('@/lib/db/repo');
+  const nyala = str(form, 'nyala') === '1';
+  await repo.setUjiLokasi(nyala ? new Date(now().getTime() + repo.UJI_LOKASI_JAM * 3_600_000) : null);
+  await repo.audit(user.id, nyala ? 'uji_lokasi.nyala' : 'uji_lokasi.mati', nyala ? `${repo.UJI_LOKASI_JAM} jam` : '-');
+  revalidatePath('/hr/pengaturan');
+  revalidatePath('/absen');
+  return done(nyala ? 'Mode uji menyala.' : 'Mode uji dimatikan; lokasi dicek lagi.');
+}
+
 export async function bersihkanFotoSekarang(_prev: FormState): Promise<FormState> {
   const user = await actor('hr.ubah');
   if (isState(user)) return user;
@@ -282,29 +313,41 @@ export async function bersihkanFotoSekarang(_prev: FormState): Promise<FormState
   return done(n > 0 ? `${n} foto lama dihapus.` : 'Tidak ada foto yang melewati masa simpan.');
 }
 
-// ── Pengguna HR / Owner ─────────────────────────────────────────────────────────────────────
+// ── Akun HR (hanya Superadmin) ───────────────────────────────────────────────────────────────
 
-export async function buatPengguna(_prev: FormState, form: FormData): Promise<FormState> {
+/** HR = karyawan yang aksesnya dinaikkan: satu akun untuk absen dan panel HR (email sama; PIN diganti password). */
+export async function jadikanHr(_prev: FormState, form: FormData): Promise<FormState> {
   const user = await actor('pengguna.kelola');
   if (isState(user)) return user;
   const auth = await import('@/lib/db/auth');
   const repo = await import('@/lib/db/repo');
-  const username = auth.normalizeUsername(str(form, 'username'));
-  const name = str(form, 'name');
-  const title = str(form, 'title') || '-';
-  const role = str(form, 'role') as Role;
-  const errors: string[] = [];
-  const p = auth.usernameProblem(username);
-  if (p) errors.push(p);
-  if (name.length < 2) errors.push('Nama wajib diisi');
-  if (role !== 'hr' && role !== 'owner') errors.push('Peran harus HR atau Owner');
-  if (errors.length) return fail(...errors);
-  if ((await auth.userByUsername(username)) || (await repo.nikDipakai(username.toUpperCase()))) return fail(`Username ${username} sudah dipakai`);
+  const k = await repo.getKaryawan(int(form, 'karyawanId'));
+  if (!k?.userId || !k.aktif) return fail('Pilih karyawan aktif yang akan dijadikan HR');
+  if (k.hr) return fail(`${k.nama} sudah berperan HR`);
   const pw = auth.temporaryPassword();
-  await auth.createUser({ username, name, title, role }, pw, true);
-  await repo.audit(user.id, 'pengguna.tambah', `${username} (${role})`);
+  await auth.setLoginPeran(k.userId, k.email, 'hr');
+  await auth.setPassword(k.userId, pw, true);
+  await repo.audit(user.id, 'pengguna.jadikan_hr', `${k.nik} ${k.nama}`, k.email);
   revalidatePath('/hr/pengguna');
-  return { ok: true, errors: [], message: `Akun ${name} dibuat.`, temporary: { username, password: pw } };
+  revalidatePath('/hr/karyawan');
+  return { ok: true, errors: [], message: `${k.nama} sekarang HR. Emailnya tetap; PIN lama diganti password.`, temporary: { username: k.email, password: pw } };
+}
+
+/** Cabut akses HR: email tetap, password diganti PIN baru; data absensi tidak berubah. */
+export async function cabutHr(_prev: FormState, form: FormData): Promise<FormState> {
+  const user = await actor('pengguna.kelola');
+  if (isState(user)) return user;
+  const auth = await import('@/lib/db/auth');
+  const repo = await import('@/lib/db/repo');
+  const k = await repo.getKaryawan(int(form, 'karyawanId'));
+  if (!k?.userId || !k.hr) return fail('Akun HR tidak ditemukan');
+  const pin = auth.temporaryPin();
+  await auth.setLoginPeran(k.userId, k.email, 'karyawan');
+  await auth.setPassword(k.userId, pin, true);
+  await repo.audit(user.id, 'pengguna.cabut_hr', `${k.nik} ${k.nama}`);
+  revalidatePath('/hr/pengguna');
+  revalidatePath('/hr/karyawan');
+  return { ok: true, errors: [], message: `Akses HR ${k.nama} dicabut; kembali absen dengan email + PIN.`, temporary: { username: k.email, password: pin } };
 }
 
 export async function resetPassword(_prev: FormState, form: FormData): Promise<FormState> {
@@ -314,7 +357,7 @@ export async function resetPassword(_prev: FormState, form: FormData): Promise<F
   const repo = await import('@/lib/db/repo');
   const target = await auth.userById(int(form, 'id'));
   if (!target || target.role === 'karyawan') return fail('Pengguna tidak ditemukan');
-  if (target.role === 'admin') return fail('Akun Admin HR diganti lewat menu Ganti password oleh pemiliknya sendiri');
+  if (target.role === 'admin') return fail('Akun Superadmin diganti lewat menu Ganti password oleh pemiliknya sendiri');
   const pw = auth.temporaryPassword();
   await auth.setPassword(target.id, pw, true);
   await repo.audit(user.id, 'pengguna.reset_password', target.username);
@@ -329,9 +372,11 @@ export async function setAktifPengguna(_prev: FormState, form: FormData): Promis
   const repo = await import('@/lib/db/repo');
   const target = await auth.userById(int(form, 'id'));
   if (!target || target.role === 'karyawan') return fail('Pengguna tidak ditemukan');
-  if (target.id === user.id || target.role === 'admin') return fail('Akun Admin HR tidak bisa dinonaktifkan dari sini');
+  if (target.id === user.id || target.role === 'admin') return fail('Akun Superadmin tidak bisa dinonaktifkan dari sini');
   const aktif = str(form, 'aktif') === '1';
   await auth.setActive(target.id, aktif);
+  const k = await repo.karyawanByUser(target.id);
+  if (k) await repo.setKaryawanAktif(k.id, aktif);
   await repo.audit(user.id, aktif ? 'pengguna.aktifkan' : 'pengguna.nonaktifkan', target.username);
   revalidatePath('/hr/pengguna');
   return done(aktif ? 'Akun diaktifkan.' : 'Akun dinonaktifkan.');

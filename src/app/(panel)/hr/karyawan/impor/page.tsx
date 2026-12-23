@@ -13,7 +13,7 @@ export default async function ImporPage() {
       <PageHead
         crumbs="HR · Data · Karyawan"
         title="Impor data dari template"
-        lead="Isi data asli Hutan Kertas sekaligus: shift, karyawan, akun HR & Owner, dan kontak penanggung jawab data."
+        lead="Isi data asli Hutan Kertas sekaligus: shift, karyawan, akun HR, dan kontak penanggung jawab data."
         actions={
           <Link className="btn" href="/hr/karyawan">
             Kembali ke Karyawan
@@ -24,15 +24,15 @@ export default async function ImporPage() {
         <div className="card no-print">
           <h2>1. Unduh & isi template</h2>
           <p className="small muted">
-            Sheet <strong>Petunjuk</strong> menjelaskan cara mengisi. Sel kuning muda diisi; baris abu-abu bertanda CONTOH diabaikan. File berisi data pribadi karyawan —
+            Sheet <strong>Petunjuk</strong> menjelaskan cara mengisi. Sel kuning muda diisi; baris abu-abu bertanda CONTOH diabaikan. File berisi data pribadi karyawan, jadi
             simpan di folder terbatas dan hapus salinan setelah impor.
           </p>
           {admin ? null : (
             <p className="small" style={{ color: 'var(--warn)' }}>
-              Sheet <strong>Akun HR &amp; Owner</strong> hanya bisa diproses Admin HR. Kosongkan sheet itu bila Anda yang mengunggah.
+              Sheet <strong>Akun HR</strong> hanya bisa diproses Superadmin. Kosongkan sheet itu bila Anda yang mengunggah.
             </p>
           )}
-          <a className="btn sun" href="/template/Template-Data-HK-RIS.xlsx" download>
+          <a className="btn" href="/template/Template-Data-HK-RIS.xlsx" download>
             Unduh Template-Data-HK-RIS.xlsx
           </a>
         </div>

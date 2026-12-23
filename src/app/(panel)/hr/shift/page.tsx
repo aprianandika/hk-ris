@@ -13,14 +13,14 @@ export default async function ShiftPage() {
       <PageHead
         crumbs="HR · Data"
         title="Shift"
-        lead="Jam kerja yang bisa dipasang ke karyawan. Absen masuk dibuka 2 jam sebelum mulai; lewat toleransi dihitung telat. Shift yang melewati tengah malam didukung."
+        lead="Shift terbaca otomatis dari jam absen, mulai 1 jam sebelum sampai 1 jam sesudah jam mulai. Lewat toleransi dihitung telat. Long shift berlaku bila karyawan lanjut ke shift berikutnya dan pulang paling cepat 1 jam sebelum shift itu selesai."
       />
       <div className="stack">
         {shifts.map((s) => (
           <div className="card" key={s.id}>
-            <div className="row" style={{ marginBottom: 10 }}>
+            <div className="row" style={{ marginBottom: 12 }}>
               <h2 style={{ margin: 0 }}>{s.nama}</h2>
-              <Badge tone={s.aktif ? 'good' : 'neutral'}>{s.aktif ? 'Aktif' : 'Nonaktif'}</Badge>
+              {s.aktif ? null : <Badge>Nonaktif</Badge>}
             </div>
             <ShiftForm awal={s} />
           </div>

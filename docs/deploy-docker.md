@@ -1,12 +1,12 @@
 # Deploy HK-RIS ke server Docker bersama (VPS Hutan Kertas / Yuka / Umrafy / Singgah)
 
-Ini jalur yang **dipakai untuk produksi** `absen.hutankertas.id` (VPS 201.18.222.58, Ubuntu 24.04, akses Collaborator hPanel). Hasil pengecekan server pada 2026-12-06:
+Ini jalur yang **dipakai untuk produksi** `absen.hutankertas.id` (VPS 187.52.121.154, dipakai bersama HK-POS). Hasil pengecekan server pada 2026-12-06:
 
 ```
 Internet :80/:443 ─▶ yuka-proxy (nginx:stable-alpine, compose yuka-post-backend)
                        include /etc/nginx/edge-sites/*  ◀─ /var/www/edge-sites (host)
-                       SSL: /etc/letsencrypt (certbot standalone di host, hook stop/start yuka-proxy)
-                     ─▶ hutankertas-web, umrafy-web, singgah-web, … , hk-ris-app (baru)
+                       SSL: /etc/letsencrypt (HK-RIS: certbot webroot, proxy tidak dihentikan)
+                     ─▶ hutankertas-web, HK-POS, hk-ris-app
 ```
 
 Yang ditambahkan HK-RIS. Tidak ada konfigurasi milik aplikasi lain yang diubah.
@@ -18,7 +18,7 @@ Yang ditambahkan HK-RIS. Tidak ada konfigurasi milik aplikasi lain yang diubah.
 | container `hk-ris-app` | aplikasi, tanpa port publik, network `hk-ris_internal` + `yuka-post-backend_default` |
 | container `hk-ris-db` | MariaDB 11.4 khusus HK-RIS, hanya di `hk-ris_internal`, volume `hk-ris_db` |
 | `/var/www/edge-sites/absen.hutankertas.id.conf` | situs di proxy; upstream di-resolve saat request, jadi proxy tetap bisa start walau HK-RIS mati |
-| `/etc/letsencrypt/live/absen.hutankertas.id` | sertifikat; diperpanjang otomatis dengan hook yang sama seperti situs lain |
+| `/etc/letsencrypt/live/absen.hutankertas.id` | sertifikat; diperpanjang otomatis tanpa menghentikan proxy |
 | `/etc/cron.d/hk-ris` + `/var/backups/hk-ris` | backup DB harian 02:30 (14 hari) + pembersihan foto |
 
 ## Pasang (sekali, di Browser terminal hPanel = root)
@@ -33,15 +33,17 @@ Yang ditambahkan HK-RIS. Tidak ada konfigurasi milik aplikasi lain yang diubah.
    ```bash
    ssh-keyscan -t ed25519 github.com >> /root/.ssh/known_hosts
    GIT_SSH_COMMAND="ssh -i /root/.ssh/hk-ris_deploy -o IdentitiesOnly=yes" git clone git@github.com:aprianandika/hk-ris.git /opt/hk-ris/src
-   bash /opt/hk-ris/src/deploy/docker/pasang.sh --domain absen.hutankertas.id
+   bash /opt/hk-ris/src/deploy/docker/pasang.sh --domain absen.hutankertas.id --admin nama@hutankertas.id
    ```
-3. Di langkah SSL, skrip meminta konfirmasi. Certbot standalone menghentikan `yuka-proxy` ±10–30 detik, sehingga **semua situs di server ini sebentar tidak bisa diakses**. Ini sama dengan proses perpanjangan sertifikat situs lain.
-4. Catat password Admin HR yang ditampilkan sekali di akhir. Setelah login dan ganti password:
+3. Sertifikat dibuat lewat proxy yang sedang jalan. Situs lain, termasuk POS, tidak berhenti.
+4. Catat password Superadmin yang ditampilkan sekali di akhir. Setelah login dan ganti password:
    ```bash
    sed -i '/^ADMIN_PASSWORD=/d' /opt/hk-ris/deploy/hk-ris.env && bash /opt/hk-ris/src/deploy/docker/perbarui.sh
    ```
 
-5. Sebagai Admin HR, buat akun HR dan Owner lewat menu **Akun HR & Owner**. Bisa juga lewat sheet *Akun HR & Owner* di template impor, yang hanya diproses kalau Admin HR yang mengunggah. HR biasa tidak bisa membuat akun.
+5. Sebagai Superadmin, impor data karyawan, lalu beri akses HR lewat menu **Akun HR** atau sheet *Akun HR* di template (hanya diproses kalau Superadmin yang mengunggah).
+
+Tanpa deploy key: kirim commit dari laptop dengan `git bundle create hk-ris.bundle main`, salin ke server, lalu `git -C /opt/hk-ris/src fetch <bundle> main:refs/remotes/origin/main` dan jalankan `perbarui.sh`.
 
 ## Sehari-hari
 

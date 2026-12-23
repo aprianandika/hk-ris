@@ -11,7 +11,7 @@ export interface AuthState {
   message?: string;
 }
 
-const WRONG = 'NIK/username atau PIN/password salah';
+const WRONG = 'Email atau PIN/password salah';
 
 export async function passwordLogin(_prev: AuthState, form: FormData): Promise<AuthState> {
   const { ensureDb } = await import('@/lib/db/setup');
@@ -23,7 +23,7 @@ export async function passwordLogin(_prev: AuthState, form: FormData): Promise<A
   const auth = await import('@/lib/db/auth');
   const username = auth.normalizeUsername(String(form.get('username') ?? ''));
   const password = String(form.get('password') ?? '');
-  if (!username || !password) return { ok: false, errors: ['Isi NIK/username dan PIN/password'] };
+  if (!username || !password) return { ok: false, errors: ['Isi email dan PIN/password'] };
 
   const user = await auth.userByUsername(username);
   if (!user) {
@@ -39,6 +39,7 @@ export async function passwordLogin(_prev: AuthState, form: FormData): Promise<A
     return { ok: false, errors: [WRONG] };
   }
   if (!user.active) return { ok: false, errors: ['Akun ini dinonaktifkan. Hubungi HR.'] };
+  if (user.role === 'owner') return { ok: false, errors: ['Akun Owner tidak dipakai di aplikasi absensi ini.'] };
 
   await auth.clearFailures(user.id);
   const { token, expires } = await auth.createSession(user.id);
@@ -96,5 +97,5 @@ export async function setujuiPrivasi(_prev: AuthState, form: FormData): Promise<
   const { catatSetuju, audit } = await import('@/lib/db/repo');
   await catatSetuju(user.id, CONSENT_VERSION);
   await audit(user.id, 'privasi.setuju', `versi ${CONSENT_VERSION}`);
-  redirect(HOME[user.role]);
+  redirect('/absen');
 }

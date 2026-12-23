@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { absenAntara, listKaryawan } from '@/lib/db/repo';
-import { isIsoDate, isMonth, longDate, monthDates, monthLabel, now, shortDate, wibDate, wibTime, HARI_PENDEK, weekday } from '@/lib/hadir/waktu';
-import { jam, meter } from '@/lib/format';
+import { durasi, isIsoDate, isMonth, longDate, monthDates, monthLabel, now, shortDate, wibDate, wibTime, HARI_PENDEK, weekday } from '@/lib/hadir/waktu';
+import { meter } from '@/lib/format';
 import { requirePermission } from '@/lib/session';
 import { KoreksiForm } from '@/components/hr-forms';
-import { Badge, PageHead } from '@/components/ui';
+import { Badge, Cap, PageHead } from '@/components/ui';
 
 export const metadata = { title: 'Data absensi' };
 
@@ -59,7 +59,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
               <input id="f-tgl" name="tanggal" type="date" className="input" defaultValue={tanggal ?? ''} max={hariIni} />
             </div>
             <div className="field">
-              <label htmlFor="f-bln">atau bulan</label>
+              <label htmlFor="f-bln">Atau bulan</label>
               <input id="f-bln" name="bulan" type="month" className="input" defaultValue={bulan ?? ''} max={hariIni.slice(0, 7)} />
             </div>
             <div className="row">
@@ -75,7 +75,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
 
         <div className="card">
           <div className="table-wrap">
-            <table className="table">
+            <table className="table tumpuk">
               <thead>
                 <tr>
                   <th>Tanggal</th>
@@ -93,31 +93,33 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
                   const k = nama.get(a.karyawanId);
                   return (
                     <tr key={a.id}>
-                      <td className="nowrap small">
+                      <td className="nowrap small t-info">
                         {HARI_PENDEK[weekday(a.tanggal)]}, {shortDate(a.tanggal)}
                       </td>
-                      <td>
+                      <td className="t-nama">
                         <strong>{k?.nama ?? `#${a.karyawanId}`}</strong>
                         <div className="small muted">{k?.jabatan}</div>
                       </td>
-                      <td className="small">{a.shiftNama ? `${a.shiftNama} ${a.shiftMulai}–${a.shiftSelesai}` : <span className="muted">Libur</span>}</td>
-                      <td className="num">{jam(a.masuk)}</td>
-                      <td className="num">{jam(a.pulang)}</td>
-                      <td>
+                      <td className="small t-info">{a.shiftNama ? `${a.shiftNama} ${a.shiftMulai}–${a.shiftSelesai}` : <span className="muted">{a.masuk ? 'Lembur' : '–'}</span>}</td>
+                      <td className="num t-jam"><Cap d={a.masuk} /></td>
+                      <td className="num t-jam t-pulang"><Cap d={a.pulang} /></td>
+                      <td className="t-penuh">
                         <div className="row" style={{ gap: 4 }}>
-                          {a.statusMasuk === 'telat' ? <Badge tone="warn">Telat {a.telatMenit} m</Badge> : null}
+                          {a.statusMasuk === 'telat' ? <Badge tone="warn">Telat {durasi(a.telatMenit)}</Badge> : null}
                           {a.statusMasuk === 'tepat' ? <Badge tone="good">Tepat</Badge> : null}
-                          {a.statusMasuk === 'libur' ? <Badge tone="info">Hari libur</Badge> : null}
-                          {a.statusPulang === 'cepat' ? <Badge tone="warn">Pulang cepat {a.cepatMenit} m</Badge> : null}
+                          {a.statusMasuk === 'libur' ? <Badge tone="info">Lembur</Badge> : null}
+                          {a.statusPulang === 'long' ? <Badge tone="info">Long shift</Badge> : null}
+                          {a.statusPulang === 'cepat' ? <Badge tone="warn">Pulang cepat {durasi(a.cepatMenit)}</Badge> : null}
                           {a.masuk && !a.pulang && a.tanggal < hariIni ? <Badge tone="bad">Tidak absen pulang</Badge> : null}
                           {a.dikoreksiOleh ? <Badge tone="info">Dikoreksi</Badge> : null}
+                          {a.sumber === 'uji' ? <Badge tone="warn">Uji</Badge> : null}
                         </div>
                       </td>
-                      <td className="num small">
-                        {meter(a.masukJarakM)}
+                      <td className="num small t-jarak">
+                        {a.masukJarakM === null ? <span className="nol">–</span> : meter(a.masukJarakM)}
                         {a.masukAkurasiM !== null ? <div className="muted">±{a.masukAkurasiM} m</div> : null}
                       </td>
-                      <td className="right">
+                      <td className="right t-status">
                         <Link href={`/hr/absensi/${a.id}`} className="small">
                           Detail
                         </Link>
@@ -132,7 +134,7 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
         </div>
 
         <div className="card" id="koreksi">
-          <h2>Catat / koreksi absensi</h2>
+          <h2>Catat atau koreksi absensi</h2>
           <p className="small muted">
             Untuk karyawan yang lupa absen, HP bermasalah, atau jam yang salah. Status telat/pulang cepat dihitung ulang dari shift. Koreksi tercatat
             di log audit beserta alasannya. Diperbarui {wibTime(now())} WIB.

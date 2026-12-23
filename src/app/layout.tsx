@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: BRAND.product, statusBarStyle: 'default' },
 };
 
-export const viewport: Viewport = { themeColor: '#00674f', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+export const viewport: Viewport = { themeColor: '#034a3b', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

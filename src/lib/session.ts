@@ -8,19 +8,19 @@ import { CONSENT_VERSION, type Role } from '@/lib/types';
 export const AUTH_COOKIE = 'hk_ris_session';
 
 /**
- * Empat peran:
+ * Peran:
  * - karyawan: absen dan melihat riwayatnya sendiri;
- * - hr: mengelola karyawan, jadwal, absensi (termasuk foto & koordinat), laporan, pengaturan;
- * - admin (Admin HR, superadmin): semua hak HR + satu-satunya yang bisa membuat/mengelola akun HR & Owner;
- * - owner: dashboard baca-saja tanpa foto dan koordinat.
+ * - hr: karyawan yang juga memantau: absen sendiri + kelola karyawan, jadwal, absensi (termasuk foto & koordinat), laporan;
+ * - admin (Superadmin): panel HR + satu-satunya yang bisa menambah/mencabut akun HR; tidak absen;
+ * - owner: tidak dipakai (rencana aplikasi monitoring terpisah) — tidak bisa login, tanpa izin apa pun.
  */
 export type Permission = 'absen' | 'hr.lihat' | 'hr.ubah' | 'foto.lihat' | 'pengguna.kelola' | 'owner.lihat';
 
 const PERMISSIONS: Record<Role, readonly Permission[]> = {
   karyawan: ['absen'],
-  hr: ['hr.lihat', 'hr.ubah', 'foto.lihat'],
+  hr: ['absen', 'hr.lihat', 'hr.ubah', 'foto.lihat'],
   admin: ['hr.lihat', 'hr.ubah', 'foto.lihat', 'pengguna.kelola'],
-  owner: ['owner.lihat'],
+  owner: [],
 };
 
 export function can(user: Pick<User, 'role'>, permission: Permission): boolean {
@@ -36,7 +36,8 @@ export const currentSession = cache(async (): Promise<User | undefined> => {
   const { ensureDb } = await import('./db/setup');
   await ensureDb();
   const { userForSession } = await import('./db/auth');
-  return userForSession(token);
+  const u = await userForSession(token);
+  return u?.role === 'owner' ? undefined : u;
 });
 
 /** Pengguna yang boleh memakai aplikasi (sudah mengganti password/PIN sementara). */
@@ -59,7 +60,7 @@ export async function requirePermission(permission: Permission): Promise<User> {
   return u;
 }
 
-/** Karyawan wajib menyetujui pemberitahuan privasi versi terbaru sebelum absen. */
+/** Karyawan (termasuk HR yang absen) wajib menyetujui pemberitahuan privasi versi terbaru sebelum absen. */
 export async function requireKaryawan(): Promise<User> {
   const u = await requirePermission('absen');
   const { sudahSetuju } = await import('./db/repo');

@@ -1,4 +1,4 @@
-"""Template Excel untuk mengisi data asli HK-RIS (karyawan, shift, akun HR/Owner, pengaturan).
+"""Template Excel untuk mengisi data asli HK-RIS (karyawan, shift, akun HR, pengaturan).
 
     python scripts/make-template.py
 
@@ -78,18 +78,19 @@ def build():
         ("1. Sel berwarna kuning muda = diisi. Baris abu-abu bertanda CONTOH hanya contoh format dan tidak ikut diimpor — boleh dibiarkan.", ""),
         ("2. Sheet 'Shift': sesuaikan jam kerja asli (Pagi & Sore sudah terisi nilai bawaan aplikasi). Tambah baris untuk shift lain, mis. Event malam.", ""),
         ("3. Sheet 'Karyawan': satu baris per karyawan. Kolom Shift bawaan & Libur mingguan pakai pilihan (dropdown).", ""),
-        ("4. Sheet 'Akun HR & Owner': orang yang memakai panel HR atau dashboard Owner (login username + password). Sheet ini HANYA diproses bila yang mengunggah adalah Admin HR; HR biasa harus mengosongkannya.", ""),
+        ("4. Sheet 'Akun HR': NIK karyawan yang diberi akses HR. HR tetap diisi juga di sheet Karyawan karena ikut absen. HANYA diproses bila yang mengunggah Superadmin; HR biasa harus mengosongkannya.", ""),
         ("5. Sheet 'Pengaturan': nama & kontak penanggung jawab data pribadi (ditampilkan ke karyawan di pemberitahuan privasi).", ""),
         ("", ""),
         ("Aturan isian", "h"),
-        ("• NIK karyawan = nomor induk internal Hutan Kertas (BUKAN NIK KTP). Huruf/angka/titik/minus, 3–32 karakter, unik. Dipakai karyawan untuk login.", ""),
+        ("• NIK karyawan = nomor induk internal Hutan Kertas (BUKAN NIK KTP). Huruf/angka/titik/minus, 3–32 karakter, unik.", ""),
+        ("• Email login = nama@hutankertas.id, unik, sama dengan akun HK-POS bila punya. Dipakai untuk masuk ke HK-RIS.", ""),
         ("• Mulai kerja: tanggal (mis. 2027-01-02). Hari sebelum tanggal ini tidak dihitung dalam laporan.", ""),
         ("• Jam shift ditulis JJ:MM, mis. 09:00 atau 22:00. Shift yang melewati tengah malam boleh (mulai 22:00, selesai 06:00).", ""),
         ("• Libur mingguan bawaan Hutan Kertas: Selasa (hari tutup). Dikosongkan = Selasa. Pilih 'Tidak ada' bila karyawan tidak punya libur tetap.", ""),
         ("• No. HP opsional; hanya dilihat HR.", ""),
         ("", ""),
         ("Setelah diimpor", "h"),
-        ("• HK-RIS membuat PIN sementara (karyawan) dan password sementara (HR/Owner) lalu menampilkan lembar yang bisa dicetak SEKALI. Bagikan langsung ke orangnya; wajib diganti saat login pertama.", ""),
+        ("• HK-RIS membuat PIN sementara (karyawan) dan password sementara (HR) lalu menampilkan lembar yang bisa dicetak SEKALI. Bagikan langsung ke orangnya; wajib diganti saat login pertama.", ""),
         ("• Saat login pertama karyawan membaca dan menyetujui pemberitahuan privasi (lokasi saat absen + selfie, foto dihapus otomatis 30 hari).", ""),
         ("", ""),
         ("Kerahasiaan", "h"),
@@ -132,19 +133,20 @@ def build():
     # ── Karyawan ────────────────────────────────────────────────────────────────────────────
     k = wb.create_sheet("Karyawan")
     cols = [
-        ("NIK karyawan", "Nomor induk internal Hutan Kertas (bukan NIK KTP). Unik; dipakai untuk login."),
+        ("NIK karyawan", "Nomor induk internal Hutan Kertas (bukan NIK KTP). Unik."),
         ("Nama lengkap", None),
         ("Jabatan", "Mis. Barista, Kasir, Cook, Server, Keamanan."),
         ("No. HP", "Opsional. Hanya dilihat HR."),
         ("Mulai kerja", "Tanggal mulai bekerja, mis. 2027-01-02."),
         ("Shift bawaan", "Pilih dari daftar (diambil dari sheet Shift)."),
         ("Libur mingguan", "Hari libur tetap. Kosong = Selasa (Hutan Kertas tutup)."),
+        ("Email login", "nama@hutankertas.id, unik. Dipakai karyawan untuk login. Boleh ditulis nama saja; domain ditambahkan otomatis."),
     ]
-    header(k, cols, [18, 30, 24, 18, 14, 22, 16])
-    fmts = ["@", "@", "@", "@", "yyyy-mm-dd", "@", "@"]
-    example(k, ["CONTOH-01", "Nama Karyawan", "Barista", "0812xxxxxxx", None, "Pagi", "Selasa"], fmts)
+    header(k, cols, [18, 30, 24, 18, 14, 22, 16, 30])
+    fmts = ["@", "@", "@", "@", "yyyy-mm-dd", "@", "@", "@"]
+    example(k, ["CONTOH-01", "Nama Karyawan", "Barista", "0812xxxxxxx", None, "Pagi", "Selasa", "nama@hutankertas.id"], fmts)
     k.cell(row=2, column=5, value="2027-01-02")
-    inputs(k, 7, fmts)
+    inputs(k, 8, fmts)
     last = 2 + ROWS
     dv_shift = DataValidation(type="list", formula1="=Shift!$A$3:$A$22", allow_blank=True, showErrorMessage=True, errorTitle="Shift", error="Pilih shift yang ada di sheet Shift")
     dv_libur = DataValidation(type="list", formula1='"' + ",".join(HARI) + '"', allow_blank=True, showErrorMessage=True, errorTitle="Libur", error="Pilih dari daftar")
@@ -156,21 +158,15 @@ def build():
     for r in range(3, last + 1):
         k.cell(row=r, column=7, value=None)
 
-    # ── Akun HR & Owner ─────────────────────────────────────────────────────────────────────
-    a = wb.create_sheet("Akun HR & Owner")
+    # ── Akun HR ─────────────────────────────────────────────────────────────────────────────
+    a = wb.create_sheet("Akun HR")
     cols = [
-        ("Nama", None),
-        ("Username", "Huruf kecil/angka/titik/minus, 3–64 karakter, mis. sari.hr"),
-        ("Peran", "HR = kelola semua data & foto absen. Owner = dashboard saja (tanpa foto/lokasi)."),
-        ("Jabatan", "Opsional."),
+        ("NIK karyawan", "NIK orang yang diberi akses HR. Orangnya harus ada di sheet Karyawan (HR juga absen)."),
     ]
-    header(a, cols, [30, 22, 12, 24])
-    fmts = ["@", "@", "@", "@"]
-    example(a, ["CONTOH Nama Pemilik", "contoh.owner", "Owner", "Pemilik"], fmts)
-    inputs(a, 4, fmts, rows=15)
-    dv_role = DataValidation(type="list", formula1='"HR,Owner"', allow_blank=True, showErrorMessage=True, errorTitle="Peran", error="Pilih HR atau Owner")
-    a.add_data_validation(dv_role)
-    dv_role.add("C3:C17")
+    header(a, cols, [22])
+    fmts = ["@"]
+    example(a, ["CONTOH-01"], fmts)
+    inputs(a, 1, fmts, rows=15)
 
     # ── Pengaturan ──────────────────────────────────────────────────────────────────────────
     p = wb.create_sheet("Pengaturan")

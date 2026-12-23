@@ -11,7 +11,7 @@ export function Outcome({ state }: { state: FormState }) {
     <div className="alert good" role="status">
       {state.message}
       {state.temporary ? (
-        <div style={{ marginTop: 6 }}>
+        <div style={{ marginTop: 8 }}>
           Login <span className="mono">{state.temporary.username}</span> · PIN/password sementara{' '}
           <strong className="mono">{state.temporary.password}</strong>
           <div className="small">Catat dan serahkan langsung ke orangnya sekarang; tidak ditampilkan lagi. Wajib diganti saat login pertama.</div>

@@ -56,7 +56,7 @@ export interface Shift {
 
 export interface JadwalKaryawan {
   id: number;
-  /** Shift harian bawaan; null = belum diatur (semua hari libur sampai diatur HR). */
+  /** Rencana shift (opsional, hanya untuk papan HR); null = bebas, shift dibaca dari jam absen. */
   shiftBawaanId: number | null;
   /** Hari libur mingguan 0–6 (Minggu–Sabtu); null = tidak ada. Bawaan HK: Selasa (2). */
   hariLibur: number | null;
@@ -65,16 +65,20 @@ export interface JadwalKaryawan {
 /** Pengecualian per tanggal dari HR: shiftId null = libur pada tanggal itu. */
 export type Pengecualian = ReadonlyMap<string, number | null>;
 
-/** Shift yang berlaku untuk karyawan pada tanggal tertentu; null = libur. */
-export function shiftEfektif(k: JadwalKaryawan, tanggal: string, pengecualian: Pengecualian | undefined, shifts: ReadonlyMap<number, Shift>): Shift | null {
+/** Rencana satu hari: shift tertentu, 'bebas' (hari kerja, shift ikut jam absen), atau null = libur. */
+export type JadwalHari = Shift | 'bebas' | null;
+
+export const rencanaShift = (j: JadwalHari): Shift | null => (j === 'bebas' ? null : j);
+
+export function shiftEfektif(k: JadwalKaryawan, tanggal: string, pengecualian: Pengecualian | undefined, shifts: ReadonlyMap<number, Shift>): JadwalHari {
   if (pengecualian?.has(tanggal)) {
     const id = pengecualian.get(tanggal) ?? null;
-    return id === null ? null : (shifts.get(id) ?? null);
+    return id === null ? null : (shifts.get(id) ?? 'bebas');
   }
   if (k.hariLibur !== null && weekday(tanggal) === k.hariLibur) return null;
-  if (k.shiftBawaanId === null) return null;
+  if (k.shiftBawaanId === null) return 'bebas';
   const s = shifts.get(k.shiftBawaanId);
-  return s && s.aktif ? s : null;
+  return s && s.aktif ? s : 'bebas';
 }
 
 export interface JamShift {
@@ -93,20 +97,50 @@ export function selesaiShift(tanggal: string, s: JamShift): Date {
   return wibToUtc(lewat ? addDays(tanggal, 1) : tanggal, s.selesai);
 }
 
-/** Absen masuk dibuka 2 jam sebelum shift dan ditutup saat shift berakhir. */
-export const BUKA_SEBELUM_MENIT = 120;
+/** Absen dalam ±60 menit dari jam mulai = masuk shift itu. */
+export const JENDELA_SHIFT_MENIT = 60;
+const JENDELA_MS = JENDELA_SHIFT_MENIT * 60_000;
 
-export type JendelaMasuk = { ok: true } | { ok: false; alasan: 'belum'; bukaPukul: Date } | { ok: false; alasan: 'lewat' };
+export type DeteksiShift = { ok: true; shift: Shift } | { ok: false; alasan: 'belum'; bukaPukul: Date; shift: Shift } | { ok: false; alasan: 'lewat' };
 
-export function jendelaMasuk(tanggal: string, s: JamShift, saat: Date): JendelaMasuk {
-  const buka = new Date(mulaiShift(tanggal, s).getTime() - BUKA_SEBELUM_MENIT * 60_000);
-  if (saat < buka) return { ok: false, alasan: 'belum', bukaPukul: buka };
-  if (saat >= selesaiShift(tanggal, s)) return { ok: false, alasan: 'lewat' };
-  return { ok: true };
+/**
+ * Shift dibaca dari jam absen: yang jam mulainya terdekat dalam ±60 menit (bila lebih dari satu
+ * cocok, rencana HR didahulukan). Di luar itu, shift terakhir yang sedang berjalan (jadi telat).
+ */
+export function deteksiShift(tanggal: string, shifts: Iterable<Shift>, saat: Date, rencana: Shift | null = null): DeteksiShift {
+  const semua = [...shifts]
+    .filter((s) => s.aktif)
+    .map((s) => ({ s, mulai: mulaiShift(tanggal, s).getTime() }))
+    .sort((a, b) => a.mulai - b.mulai);
+  const t = saat.getTime();
+  const cocok = semua.filter((x) => Math.abs(t - x.mulai) <= JENDELA_MS).sort((a, b) => Math.abs(t - a.mulai) - Math.abs(t - b.mulai));
+  const pilih = cocok.find((x) => x.s.id === rencana?.id) ?? cocok[0] ?? semua.filter((x) => x.mulai <= t && t < selesaiShift(tanggal, x.s).getTime()).pop();
+  if (pilih) return { ok: true, shift: pilih.s };
+  const nanti = semua.find((x) => x.mulai > t);
+  return nanti ? { ok: false, alasan: 'belum', bukaPukul: new Date(nanti.mulai - JENDELA_MS), shift: nanti.s } : { ok: false, alasan: 'lewat' };
+}
+
+/** Shift yang bisa diteruskan dari s: mulai sebelum/saat s berakhir dan selesai lebih malam. */
+export function shiftLanjutan(tanggal: string, s: JamShift, shifts: Iterable<Shift>): Shift | null {
+  const mulai = mulaiShift(tanggal, s);
+  const selesai = selesaiShift(tanggal, s);
+  return [...shifts].find((x) => x.aktif && mulaiShift(tanggal, x) > mulai && mulaiShift(tanggal, x) <= selesai && selesaiShift(tanggal, x) > selesai) ?? null;
+}
+
+/**
+ * Batas absen pulang: saat absen masuk shift pertama hari berikutnya dibuka. Lewat dari itu,
+ * catatan kemarin dianggap lupa pulang dan karyawan langsung bisa absen masuk lagi.
+ */
+export function batasPulang(tanggal: string, s: JamShift | null, shifts: Iterable<Shift>): Date {
+  const besok = addDays(tanggal, 1);
+  const buka = [...shifts].filter((x) => x.aktif).map((x) => mulaiShift(besok, x).getTime() - JENDELA_MS);
+  const pertama = buka.length ? Math.min(...buka) : wibToUtc(besok, '07:00').getTime();
+  return new Date(Math.max(pertama, s ? selesaiShift(tanggal, s).getTime() + JENDELA_MS : 0));
 }
 
 export type StatusMasuk = 'tepat' | 'telat' | 'libur';
-export type StatusPulang = 'tepat' | 'cepat' | 'libur';
+/** long = shift pertama yang diteruskan ke shift berikutnya. */
+export type StatusPulang = 'tepat' | 'cepat' | 'libur' | 'long';
 
 /** Telat = lewat dari toleransi; menit telat dihitung dari jam mulai shift. */
 export function statusMasuk(tanggal: string, s: JamShift | null, masuk: Date): { status: StatusMasuk; telatMenit: number } {
@@ -115,8 +149,10 @@ export function statusMasuk(tanggal: string, s: JamShift | null, masuk: Date): {
   return telat > s.toleransiMenit ? { status: 'telat', telatMenit: telat } : { status: 'tepat', telatMenit: 0 };
 }
 
-export function statusPulang(tanggal: string, s: JamShift | null, pulang: Date): { status: StatusPulang; cepatMenit: number } {
+/** Long shift = ada shift lanjutan dan pulang paling cepat 60 menit sebelum shift lanjutan itu selesai (HK: mulai 00:00). */
+export function statusPulang(tanggal: string, s: JamShift | null, pulang: Date, lanjutan: Shift | null = null): { status: StatusPulang; cepatMenit: number } {
   if (!s) return { status: 'libur', cepatMenit: 0 };
+  if (lanjutan && pulang.getTime() >= selesaiShift(tanggal, lanjutan).getTime() - JENDELA_MS) return { status: 'long', cepatMenit: 0 };
   const cepat = Math.ceil((selesaiShift(tanggal, s).getTime() - pulang.getTime()) / 60_000);
   return cepat > 0 ? { status: 'cepat', cepatMenit: cepat } : { status: 'tepat', cepatMenit: 0 };
 }

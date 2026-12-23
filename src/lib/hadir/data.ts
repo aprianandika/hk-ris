@@ -1,7 +1,7 @@
 // Gabungan data untuk halaman: jadwal efektif, papan hari ini, dan rekap bulanan. Hanya server.
 
 import { absenAntara, getPengaturan, hapusFotoSebelum, izinAntara, lastPurgeDate, listKaryawan, listShifts, pengecualianAntara, setLastPurgeDate, audit, type Absen, type Izin, type Karyawan } from '@/lib/db/repo';
-import { shiftEfektif, type Shift } from './aturan';
+import { shiftEfektif, type JadwalHari, type Shift } from './aturan';
 import { rekapBulanan, statusHarian, type HariRekap, type Rekap, type StatusHarian } from './rekap';
 import { addDays, monthDates, now, wibDate } from './waktu';
 
@@ -9,7 +9,7 @@ export interface Konteks {
   karyawan: Karyawan[];
   shifts: Shift[];
   shiftById: Map<number, Shift>;
-  shiftUntuk: (karyawanId: number, tanggal: string) => Shift | null;
+  shiftUntuk: (karyawanId: number, tanggal: string) => JadwalHari;
 }
 
 /** Jadwal efektif semua karyawan aktif (atau satu karyawan) untuk rentang tanggal. */
@@ -30,7 +30,7 @@ export async function konteksJadwal(dari: string, sampai: string, opts: { termas
 
 export interface BarisHariIni {
   karyawan: Karyawan;
-  shift: Shift | null;
+  jadwal: JadwalHari;
   absen: Absen | undefined;
   izin: Izin | undefined;
   status: StatusHarian;
@@ -52,12 +52,12 @@ export async function papanHariIni(): Promise<PapanHariIni> {
   const baris = ctx.karyawan
     .filter((k) => k.tglMasuk <= tanggal)
     .map((k) => {
-      const shift = ctx.shiftUntuk(k.id, tanggal);
+      const jadwal = ctx.shiftUntuk(k.id, tanggal);
       const a = absenBy.get(k.id);
       const i = izinBy.get(k.id);
-      const status = statusHarian(tanggal, shift, a, i, saat);
+      const status = statusHarian(tanggal, jadwal, a, i, saat, ctx.shifts);
       hitung[status]++;
-      return { karyawan: k, shift, absen: a, izin: i, status };
+      return { karyawan: k, jadwal, absen: a, izin: i, status };
     });
   const urut: StatusHarian[] = ['belum_absen', 'telat', 'hadir', 'masuk_libur', 'belum_mulai', 'sakit', 'izin', 'cuti', 'libur'];
   baris.sort((a, b) => urut.indexOf(a.status) - urut.indexOf(b.status) || a.karyawan.nama.localeCompare(b.karyawan.nama));

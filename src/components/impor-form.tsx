@@ -22,7 +22,7 @@ export function ImporForm() {
           </button>
         </div>
         <p className="small muted" style={{ margin: 0 }}>
-          Seluruh file diperiksa dulu. Bila ada satu kesalahan, tidak ada data yang disimpan. NIK/username yang sudah ada dilewati, jadi file yang sama aman
+          Seluruh file diperiksa dulu. Bila ada satu kesalahan, tidak ada data yang disimpan. NIK yang sudah ada dilewati, jadi file yang sama aman
           diunggah ulang.
         </p>
       </form>
@@ -39,7 +39,7 @@ export function ImporForm() {
           </div>
           {state.kredensial && state.kredensial.length > 0 ? (
             <div className="card">
-              <div className="spread no-print" style={{ marginBottom: 10 }}>
+              <div className="spread no-print" style={{ marginBottom: 12 }}>
                 <h2 style={{ margin: 0 }}>Lembar PIN / password sementara</h2>
                 <button type="button" className="btn primary" onClick={() => window.print()}>
                   Cetak lembar
@@ -47,7 +47,7 @@ export function ImporForm() {
               </div>
               <div className="alert warn no-print" style={{ marginBottom: 12 }}>
                 Hanya ditampilkan <strong>sekali</strong>. Cetak atau catat sekarang, bagikan langsung ke orangnya (jangan lewat grup chat). Wajib diganti saat login
-                pertama. Bila hilang: menu Karyawan → Reset PIN.
+                pertama. Bila hilang: menu Karyawan → Reset PIN (akun HR: Superadmin → Akun HR → Reset password).
               </div>
               <div className="cred-grid">
                 {state.kredensial.map((k) => (
